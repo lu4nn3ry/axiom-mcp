@@ -59,6 +59,15 @@ axiom number-theory primefactors -n 360
 ```
 Pass `--json` to any command for structured JSON output matching the MCP contract.
 
+### 1.4 AXIOM Desktop (apps/desktop, ADR-0034)
+```bash
+cd apps/desktop && npm install
+npm run tauri dev               # Tauri v2 window + persistent harness bridge
+npm test                        # frontend unit tests (exact-integer JSON, fail-closed display)
+cd src-tauri && cargo test      # Rust bridge tests incl. zero-mock round-trip with the real harness
+```
+The desktop contains no mathematics: it only displays `MathResult`s from `python -m axiom.mcp_server`, and shows a result as verified only when the guarantee is a mathematical-claim tier **and** `verification.passed` is true. Tool results cross IPC as raw JSON text so integers above $2^{53}$ stay exact.
+
 ---
 
 ## 2. Claude Desktop & Claude Code MCP Configuration

@@ -1,0 +1,29 @@
+[package]
+name = "axiom-desktop"
+version = "0.1.0"
+description = "AXIOM Desktop — visual research workspace client for the AXIOM Harness"
+authors = ["chronokairo"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "axiom_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+# raw_value: tool results are forwarded to the webview as the exact JSON text
+# emitted by the harness, so integers above 2^53 are never re-encoded via f64.
+serde_json = { version = "1", features = ["raw_value"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

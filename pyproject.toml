@@ -37,6 +37,10 @@ Homepage = "https://github.com/chronokairo/axiom"
 [tool.hatch.build.targets.wheel]
 packages = ["src/axiom"]
 
+# The desktop client (ADR-0034) is a separate Node/Rust artifact, not part of the Python sdist.
+[tool.hatch.build.targets.sdist]
+exclude = ["apps/"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

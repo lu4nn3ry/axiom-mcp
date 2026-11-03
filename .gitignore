@@ -16,3 +16,9 @@ Thumbs.db
 *.log
 .lake/
 .axiom_scratch/
+
+# AXIOM Desktop (apps/desktop)
+node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/

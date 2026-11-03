@@ -280,6 +280,7 @@ AXIOM operates as a rigorous neuro-symbolic research harness. For theoretical ju
 - [x] **v0.2.8 — CI Recovery, Tamper-Resistant Revalidation & Versioned Arithmetic Corpus**: Strict semantic value comparison for tamper detection across all operations, hypothesis downgrading on load, and the versioned Abramo Hefez Lean 4 arithmetic corpus in `research/arithmetic/` ([ADR-0026](docs/adr/0026-ci-recovery-tamper-detection-and-versioned-arithmetic-corpus.md)).
 - [x] **v0.2.9 — Exact Value Integrity, Refutation Evidence, Structured Witnesses & CI Full Pass**: 8/8 CI jobs fully green on all platforms; exact integer comparison in the tamper comparator (no float loss above $2^{53}$); `REFUTATION` strictly requires machine-readable structured witnesses with replay verification; mandatory value integrity gate in persisted evidence; positional assertions replaced by semantic identification; dual Lean 4.14/4.35 compatibility; consistent two-sided Clopper-Pearson bounds ([ADR-0031](docs/adr/0031-exact-value-integrity-refutation-evidence-and-statistical-corrections.md), [ADR-0032](docs/adr/0032-structured-falsity-witnesses-and-investigation-layer.md), `111` automated tests across 6 suites).
 - [x] **v0.3.0 — The Mathematical Investigation Layer (Porting REA to Mathematics)**: Mathematical Investigation Dossiers (`.axiom/investigations/<id>/`), Proof Dependency Graphs (DAG, with structural integrity kept separate from demonstrated logical implication), the **Unknown Ledger** (`math_list_unknowns`), Evidence Bundles with SHA-256 provenance hashes (`math_get_evidence_bundle`), the 8 high-level investigation primitives over MCP and CLI, and a reproducible dossier report with a Mermaid dependency graph ([ADR-0019](docs/adr/0019-mathematical-investigation-layer-rea-paradigm.md), [ADR-0032](docs/adr/0032-structured-falsity-witnesses-and-investigation-layer.md), `143` automated tests across 8 suites).
+- [ ] **v0.4.0 — AXIOM Desktop (Phase 1 MVP in progress)**: Tauri v2 + React research workspace in `apps/desktop/` over a persistent JSON-RPC bridge to the harness — calculator, LaTeX results, fail-closed guarantee display, history and evidence export, engine manager ([ADR-0034](docs/adr/0034-axiom-desktop-tauri-client-and-persistent-jsonrpc-bridge.md)). Next phases: Research Workspace, Formal Lab, Agent Workspace.
 
 ---
 
@@ -313,6 +314,8 @@ axiom/
 │       ├── session.py         # Reproducible research sessions
 │       ├── setup_agent.py     # Agent auto-config (setup) & diagnostics (doctor)
 │       └── engines/           # sympy, numeric (mpmath), lean, sagemath, julia
+├── apps/
+│   └── desktop/               # AXIOM Desktop: React + TS UI, Tauri v2 + Rust JSON-RPC bridge (ADR-0034)
 ├── experiments/
 │   └── exp-0001/              # Domain integrity & adversarial benchmark (n=21, results.json, REPORT.md)
 ├── reports/                   # Boundary stress tests & epistemic sanity probes across Clay problems
