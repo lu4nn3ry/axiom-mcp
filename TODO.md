@@ -176,17 +176,355 @@ Todos os 10 critérios obrigatórios definidos na auditoria foram implementados 
 
 ---
 
-## 4. Próximos Passos Estratégicos (Rumo à v0.3.0)
+## 4. Próximos Passos Estratégicos (Rumo à v0.4.0)
 
-A fundação de integridade de evidências, sandbox e solidez matemática dos gaps críticos P0 e principais P1 está **plenamente consolidada**. O roadmap prioriza agora a entrega da **v0.3.0** com a camada de investigação aberta:
+A fundação de integridade de evidências, sandbox e solidez matemática dos gaps críticos P0 e principais P1 está **plenamente consolidada**. Com a entrega da camada de investigação (v0.3.0), o AXIOM agora enfrenta o próximo desafio estratégico: **implementar a arquitetura de sistema operacional de pesquisa matemática proposta no Relatório de Inteligência Matemática 2026** (`research/relatorio-inteligencia-matematica-2026.md`), construindo os componentes ausentes do *Chronokairo Mathematical Research System*.
 
-1. **Camada de Investigação Matemática ([ADR-0019](docs/adr/0019-mathematical-investigation-layer-rea-paradigm.md)):**
-   - Dossiês estruturados em `.axiom/investigations/<id>/`;
-   - O *Unknown Ledger* (`list_unknowns`, `resolve_unknown`);
-   - Grafo de prova visual e bundles com hash SHA-256.
-2. **Endurecimento Adicional de CI e Segurança:**
-   - Adição de job de `pip-audit` / verificação de vulnerabilidades estáticas;
-   - Smoke test de instalação limpa de `.whl` no CI;
-   - Contêiner leve de isolamento para Lean no Linux via Bubblewrap.
-3. **Cálculo Numérico Certificado:**
-   - Aritmética intervalar (`mpmath.iv`) para cotas de erro comprovadas analiticamente.
+Esta seção organiza os novos gaps em três níveis de prioridade:
+
+- **P3 — Arquitetura de Pesquisa Autônoma** (novos componentes exigidos pelo relatório 2026 que ainda não existem no código)
+- **P4 — Ferramentas de Domínio e Pesquisa** (suporte às áreas de destaque do relatório: teoria dos números, zeros da zeta, complexidade, geometria aritmética, análise funcional)
+- **P5 — Infraestrutura de Escala e Produto** (banco de conhecimento, grafo global, autoformalização, desktop)
+
+---
+
+### 4.1 Resumo da Avaliação de Gap (Relatório 2026 vs. Código)
+
+| Dimensão do Relatório | O que existe no AXIOM | O que falta | Prioridade |
+|:---|:---|:---|:---|
+| Research Orchestrator | `session.py` + despacho MCP | Orquestrador autônomo de agentes | P3-01 |
+| Literature Agent | `literature.py` (zbMATH) | Agente autônomo + arXiv API | P3-02 |
+| Discovery Agent | — | Geração autônoma de hipóteses | P3-03 |
+| Proof Agent | `math_prove` + Lean | Divisão autônoma em lemas paralelos | P3-04 |
+| Counterexample Agent | `math_find_counterexample` | ✅ Implementado | — |
+| Formal Verification Engine | `lean_engine.py` + Mathlib | ✅ Implementado | — |
+| Knowledge Graph + Proof Ledger | `graph.json` por investigação | Grafo global + PostgreSQL | P3-05 |
+| Stack: SageMath / Julia | Adapters externos (não nos 29 tools) | Integração MCP completa | P3-06 |
+| Stack: arXiv API | zbMATH Open apenas | Adicionar arXiv | P3-07 |
+| Stack: Z3 / SAT-SMT | — | Não existe | P3-08 |
+| Memória matemática incremental | Sessões isoladas em JSON | Memória compartilhada entre investigações | P3-09 |
+| Teoria dos números avançada | `math_number_theory` básico | abc, Schanuel, Vojta, Beal, etc. | P4-01 |
+| Zeros da zeta de Riemann | — | Não existe | P4-02 |
+| Complexidade de tensores / matrizes | — | Não existe | P4-03 |
+| Topologia / variedades exóticas | — | Não existe | P4-04 |
+| Análise funcional | — | Não existe | P4-05 |
+| Autoformalização (informal → Lean) | — | Não existe | P5-01 |
+| Desktop (Tauri + React) | `apps/desktop/` (MVP planejado) | Em progresso (ADR-0034) | P5-02 |
+
+---
+
+### 4.2 P3 — Arquitetura de Pesquisa Autônoma
+
+#### P3-01: Research Orchestrator (coordenação de agentes)
+**Arquitetura:** novo módulo `src/axiom/orchestrator.py` com classe `ResearchOrchestrator`.
+
+**Escopo:**
+- Recebe um problema matemático (enunciado em texto ou LaTeX).
+- Decompõe em subproblemas e dispara agentes especializados (Discovery, Proof, Counterexample) em paralelo.
+- Agrega resultados, detecta conflitos e encaminha para formalização em Lean.
+- Mantém estado de execução persistente em `.axiom/orchestrator/<run_id>/`.
+
+**Onde implementar:**
+- `src/axiom/orchestrator.py` — novo módulo principal.
+- `src/axiom/cli.py` — comandos `axiom orchestrate ...` e `axiom orchestrator ...`.
+- `src/axiom/mcp_server.py` — novas ferramentas `math_orchestrate`, `math_orchestrator_status`, `math_orchestrator_results`.
+- `tests/test_orchestrator.py` — novos testes de integração.
+
+**Critérios de aceite:**
+- Orquestra pelo menos 3 agentes em paralelo sobre o mesmo problema.
+- Relatório final com garantia de cada agente e weakest-link da cadeia.
+- Falha fechada: nunca promove não-verificado a prova.
+
+#### P3-02: Literature Agent com arXiv API
+**Arquitetura:** estender `src/axiom/literature.py` com backend arXiv.
+
+**Escopo:**
+- Adicionar busca na arXiv API (`https://export.arxiv.org/api/query`) como alternativa/fallback ao zbMATH.
+- Modo de busca `arxiv` no `math_search_literature`.
+- Extração de identificadores arXiv já existente em `extract_identifiers`; reaproveitar.
+
+**Onde implementar:**
+- `src/axiom/literature.py` — classe `ArxivEngine` ou função `search_arxiv`.
+- `src/axiom/mcp_server.py` — parâmetro `source` em `math_search_literature` (zbmath | arxiv | both).
+- `tests/test_literature.py` — testes offline com payloads de exemplo da arXiv.
+
+#### P3-03: Discovery Agent (geração autônoma de hipóteses)
+**Arquitetura:** novo módulo `src/axiom/discovery.py` com classe `DiscoveryAgent`.
+
+**Escopo:**
+- Recebe um domínio matemático (ex.: "teoria dos números", "análise funcional").
+- Gera hipóteses plausíveis com base em padrões conhecidos (ex.: identidades, desigualdades, conjecturas de existência).
+- Marca cada hipótese com `guarantee = heuristic` e `epistemic_state = inconclusive`.
+- Encaminha hipóteses para o Proof Agent ou Counterexample Agent.
+
+**Onde implementar:**
+- `src/axiom/discovery.py` — novo módulo.
+- `src/axiom/mcp_server.py` — ferramentas `math_discover_hypothesis`, `math_discovery_batch`.
+- `tests/test_discovery.py` — novos testes.
+
+#### P3-04: Proof Agent com divisão automática em lemas
+**Arquitetura:** estender `src/axiom/investigation.py` e `src/axiom/core.py`.
+
+**Escopo:**
+- Dada uma conjectura, propõe decomposição em lemas menores automaticamente.
+- Cada lema é verificado independentemente (sympy ou lean).
+- Rastreia dependências entre lemas no grafo de investigação.
+- Execução paralela de lemas independentes.
+
+**Onde implementar:**
+- `src/axiom/investigation.py` — funções `decompose_into_lemmas`, `prove_lemmas_parallel`.
+- `src/axiom/core.py` — suporte a decomposição de conjecturas.
+- `tests/test_investigation.py` — testes de decomposição.
+
+#### P3-05: Knowledge Graph + Proof Ledger (banco global)
+**Arquitetura:** novo módulo `src/axiom/knowledge_graph.py` + backend PostgreSQL opcional.
+
+**Escopo:**
+- Grafo global de teoremas, conjecturas, lemas e evidências, conectando investigações diferentes.
+- Proof Ledger: histórico imutável de validações com versões e timestamps.
+- Armazenamento em JSON (fallback) ou PostgreSQL (produção).
+- Consulta por MSC 2020, autor, data, garantia.
+
+**Onde implementar:**
+- `src/axiom/knowledge_graph.py` — novo módulo.
+- `src/axiom/session.py` — integração de sessões ao grafo global.
+- `src/axiom/mcp_server.py` — ferramentas `math_graph_query`, `math_ledger_add`, `math_ledger_verify`.
+- `tests/test_knowledge_graph.py` — novos testes.
+
+#### P3-06: Integração SageMath e Julia nos 29 tools MCP
+**Arquitetura:** estender `src/axiom/registry.py` e `src/axiom/mcp_server.py`.
+
+**Escopo:**
+- Os adapters `SageEngine` e `JuliaEngine` existem em `external_engines.py` mas não são expostos como ferramentas MCP dedicadas.
+- Adicionar operações `sage_simplify`, `sage_factor`, `julia_evaluate` ou integrar como engines alternativas nos tools existentes via parâmetro `engine`.
+- Hash SHA-256 do binário host registrado em `Evidence` (P1-04).
+
+**Onde implementar:**
+- `src/axiom/registry.py` — registro padrão de SageMath e Julia com capabilities expandidas.
+- `src/axiom/mcp_server.py` — parâmetro `engine` em `math_simplify`, `math_evaluate`, etc.
+- `src/axiom/engines/external_engines.py` — adicionar `binary_hash` à `Evidence`.
+
+#### P3-07: Suporte à arXiv API na busca de literatura
+**Arquitetura:** estender `src/axiom/literature.py`.
+
+**Escopo:**
+- Consulta `https://export.arxiv.org/api/query?search_query=...`.
+- Parsing do retorno Atom/XML da arXiv.
+- Fallback para zbMATH quando arXiv estiver indisponível.
+
+**Onde implementar:**
+- `src/axiom/literature.py` — nova classe/função `search_arxiv`.
+- `src/axiom/mcp_server.py` — parâmetro `source` em `math_search_literature`.
+
+#### P3-08: SAT/SMT (Z3) para raciocínio lógico
+**Arquitetura:** novo módulo `src/axiom/engines/z3_engine.py`.
+
+**Escopo:**
+- Adapter para o solver Z3 (via `z3-solver` Python ou binário `z3`).
+- Operações: satisfatibilidade de fórmulas lógicas, verificação de invariantes, teoria dos conjuntos finitos.
+- Garantia: `exact-symbolic` quando Z3 prova/desprova decididamente.
+
+**Onde implementar:**
+- `src/axiom/engines/z3_engine.py` — novo engine.
+- `src/axiom/registry.py` — registro do Z3Engine.
+- `src/axiom/mcp_server.py` — ferramenta `math_sat_solve` ou parâmetro `engine="z3"` em tools existentes.
+- `requirements-full.txt` — adicionar `z3-solver`.
+
+#### P3-09: Memória matemática incremental
+**Arquitetura:** estender `src/axiom/session.py` e `src/axiom/knowledge_graph.py`.
+
+**Escopo:**
+- Sessões não são isoladas: resultados verificados são persistidos no Knowledge Graph global.
+- Uma nova investigação pode reutilizar lemas e teoremas já provados anteriormente.
+- Versionamento de resultados: se um teorema for revalidado com engine mais forte, o ledger é atualizado.
+
+**Onde implementar:**
+- `src/axiom/session.py` — exportação para knowledge graph.
+- `src/axiom/knowledge_graph.py` — versãoamento e reutilização.
+- `tests/test_session.py` — testes de reutilização entre sessões.
+
+---
+
+### 4.3 P4 — Ferramentas de Domínio e Pesquisa (áreas de destaque do relatório 2026)
+
+#### P4-01: Teoria dos números avançada (abc, Schanuel, Vojta, Beal, etc.)
+**Arquitetura:** novo módulo `src/axiom/engines/number_theory_advanced.py` ou extensão de `math_number_theory`.
+
+**Escopo:**
+- Operações específicas para conjecturas em destaque no relatório:
+  - Conjectura abc: verificação de qualidade de triplos abc, radical, condições de Mason-Stothers.
+  - Conjectura de Schanuel: testes de independência linear de exponenciais (heurística, não prova).
+  - Conjectura de Vojta / Bombieri–Lang: verificações em variedades específicas.
+  - Conjectura de Beal: busca de contraexemplos para $A^x+B^y=C^z$ com $x,y,z>2$.
+  - Hipótese estendida de Riemann: verificação de zeros da zeta em intervalos críticos.
+- Cada resultado com garantia apropriada (`heuristic` para buscas, `verified-substitution` para contraexemplos verificados).
+
+**Onde implementar:**
+- `src/axiom/engines/number_theory_advanced.py` — novo engine ou extensão de `SymPyEngine`.
+- `src/axiom/mcp_server.py` — nova ferramenta `math_number_theory_advanced` ou operações adicionais em `math_number_theory`.
+- `tests/test_number_theory_advanced.py` — novos testes.
+
+#### P4-02: Zeros da função zeta de Riemann
+**Arquitetura:** novo módulo `src/axiom/engines/zeta_engine.py`.
+
+**Escopo:**
+- Avaliação da função zeta de Riemann $\zeta(s)$ em pontos críticos.
+- Busca de zeros na linha crítica $\Re(s) = 1/2$.
+- Verificação numérica com `mpmath` de alta precisão.
+- Relatório de limite inferior de zeros na linha crítica (contextualizando o resultado 67,2% do relatório).
+
+**Onde implementar:**
+- `src/axiom/engines/zeta_engine.py` — novo engine.
+- `src/axiom/mcp_server.py` — ferramenta `math_zeta_zeros`.
+- `tests/test_zeta.py` — novos testes.
+
+#### P4-03: Complexidade de tensores e multiplicação de matrizes
+**Arquitetura:** novo módulo `src/axiom/engines/tensor_complexity.py`.
+
+**Escopo:**
+- Cálculo de ranks de tensores de multiplicação de matrizes.
+- Verificação de algoritmos de multiplicação (ex.: Strassen, expoente 9/4 mencionado no relatório).
+- Testes de equivalência de algoritmos de convolução e FFT finita.
+
+**Onde implementar:**
+- `src/axiom/engines/tensor_complexity.py` — novo engine.
+- `src/axiom/mcp_server.py` — ferramenta `math_tensor_complexity`.
+- `tests/test_tensor_complexity.py` — novos testes.
+
+#### P4-04: Topologia e variedades exóticas
+**Arquitetura:** novo módulo `src/axiom/engines/topology.py` ou extensão de `math_tensor`.
+
+**Escopo:**
+- Invariantes topológicos básicos (grupo fundamental simplificado, caraterísticas de Euler).
+- Verificação de propriedades de variedades (ex.: simplesmente conexa, homotopia).
+- Contexto para a conjectura de Poincaré suave em 4D mencionada no relatório.
+
+**Onde implementar:**
+- `src/axiom/engines/topology.py` — novo engine.
+- `src/axiom/mcp_server.py` — ferramenta `math_topology`.
+- `tests/test_topology.py` — novos testes.
+
+#### P4-05: Análise funcional (problema do subespaço invariante)
+**Arquitetura:** novo módulo `src/axiom/engines/functional_analysis.py`.
+
+**Escopo:**
+- Operadores lineares em espaços de Banach/Hilbert (simplificado).
+- Testes de subespaços invariantes para operadores em dimensão finita.
+- Contraexemplos ao problema do subespaço invariante (casos conhecidos).
+
+**Onde implementar:**
+- `src/axiom/engines/functional_analysis.py` — novo engine.
+- `src/axiom/mcp_server.py` — ferramenta `math_functional_analysis`.
+- `tests/test_functional_analysis.py` — novos testes.
+
+---
+
+### 4.4 P5 — Infraestrutura de Escala e Produto
+
+#### P5-01: Autoformalização (informal → Lean 4)
+**Arquitetura:** novo módulo `src/axiom/formalization.py` com pipeline informal → Lean.
+
+**Escopo:**
+- Recebe uma prova informal (texto ou LaTeX).
+- Gera esboço de declaração Lean 4 (`theorem ... : ... := by sorry`).
+- Sugere táticas (`ring`, `simp`, `omega`, `aesop`, `linarith`) com base na estrutura algébrica.
+- Não afirma que a geração é uma prova; a validação final fica com o Lean kernel (`math_prove`).
+
+**Onde implementar:**
+- `src/axiom/formalization.py` — novo módulo.
+- `src/axiom/mcp_server.py` — ferramenta `math_formalize`.
+- `tests/test_formalization.py` — novos testes.
+
+#### P5-02: AXIOM Desktop (Tauri + React + JSON-RPC)
+**Arquitetura:** `apps/desktop/` (referenciado em ADR-0034).
+
+**Escopo:**
+- Interface de usuário: calculadora, visualização LaTeX, exibição de garantias, histórico, exportação de evidências.
+- Bridge JSON-RPC persistente para o servidor MCP Python.
+- Gerenciador de engines (instalação/atualização de Lean, SageMath, Julia).
+- Fase 1 MVP em progresso; próximas fases: Research Workspace, Formal Lab, Agent Workspace.
+
+**Onde implementar:**
+- `apps/desktop/` — código existente a ser expandido.
+- `docs/adr/0034-axiom-desktop-tauri-client-and-persistent-jsonrpc-bridge.md` — referência de arquitetura.
+- `tests/desktop/` — testes de interface (planejado).
+
+---
+
+### 4.5 Matriz de Implementação por Versão
+
+| Versão | Foco | Principais Entregas |
+|:---|:---|:---|
+| **v0.3.0** | Camada de Investigação (ADR-0019/0032) | Dossiês, Unknown Ledger, Evidence Bundles, 8 primitives |
+| **v0.3.1** | Endurecimento CI/Segurança | `pip-audit`, Bubblewrap sandbox, smoke test `.whl` |
+| **v0.3.2** | Cálculo Numérico Certificado | Aritmética intervalar (`mpmath.iv`) |
+| **v0.4.0** | Sistema Operacional de Pesquisa (Relatório 2026) | P3-01..P3-09, P4-01..P4-05, P5-01..P5-02 |
+
+---
+
+### 4.6 Critérios de Aceite Globais (v0.4.0)
+
+1. **Fail-closed absoluto:** nenhum componente autônomo promove `heuristic` ou `unverified` a `proof` sem certificado explícito.
+2. **Orquestração paralela:** pelo menos 3 agentes rodam simultaneamente sobre um mesmo problema e agregam resultados.
+3. **Knowledge Graph:** grafo global persistente conecta pelo menos 2 investigações diferentes via lemas compartilhados.
+4. **Stack completa:** Lean 4, Mathlib, SymPy, SageMath, Julia, Z3, arXiv API, zbMATH todos registrados e testáveis.
+5. **Domínio avançado:** ferramentas para teoria dos números, zeros da zeta, complexidade de tensores, topologia e análise funcional entregam resultados com garantia apropriada.
+6. **Autoformalização:** pipeline informal → Lean gera declarações que passam ou falham no kernel sem falsos positivos.
+7. **Testes:** cobertura mantida ou aumentada (mínimo 143 testes existentes + novos testes para cada módulo P3/P4/P5).
+8. **Documentação:** cada novo módulo tem ADR correspondente em `docs/adr/` e entrada no `README.md`.
+
+---
+
+### 4.7 Checklist de Implementação (ordenado por dependência)
+
+#### Fase A — Fundação (P3-05, P3-06, P3-07, P3-08)
+- [ ] Criar `src/axiom/knowledge_graph.py` com grafo global e Proof Ledger (JSON + PostgreSQL opcional)
+- [ ] Registrar SageMath e Julia engines com capabilities expandidas em `src/axiom/registry.py`
+- [ ] Adicionar parâmetro `engine` nos tools MCP `math_simplify`, `math_evaluate`, `math_solve`
+- [ ] Adicionar `binary_hash` à `Evidence` em adaptadores externos (`external_engines.py`)
+- [ ] Criar `src/axiom/engines/z3_engine.py` com adapter Z3
+- [ ] Registrar Z3Engine no `EngineRegistry`
+- [ ] Adicionar `math_sat_solve` ao MCP server
+- [ ] Adicionar busca na arXiv API a `src/axiom/literature.py`
+- [ ] Adicionar parâmetro `source` (zbmath|arxiv|both) a `math_search_literature`
+- [ ] Adicionar `z3-solver` a `requirements-full.txt`
+- [ ] Criar testes para cada novo módulo acima
+
+#### Fase B — Orquestração e Descoberta (P3-01, P3-02, P3-03, P3-04, P3-09)
+- [ ] Criar `src/axiom/orchestrator.py` com `ResearchOrchestrator`
+- [ ] Adicionar comandos CLI `axiom orchestrate` e `axiom orchestrator-*`
+- [ ] Adicionar tools MCP `math_orchestrate`, `math_orchestrator_status`, `math_orchestrator_results`
+- [ ] Criar `src/axiom/discovery.py` com `DiscoveryAgent`
+- [ ] Adicionar tools MCP `math_discover_hypothesis`, `math_discovery_batch`
+- [ ] Estender `src/axiom/investigation.py` com decomposição automática em lemas e prova paralela
+- [ ] Integrar sessões ao Knowledge Graph global (memória incremental)
+- [ ] Criar testes de orquestração, descoberta e decomposição
+
+#### Fase C — Domínio Avançado (P4-01 a P4-05)
+- [ ] Criar `src/axiom/engines/number_theory_advanced.py` (abc, Schanuel, Vojta, Beal, zeta)
+- [ ] Criar `src/axiom/engines/zeta_engine.py` (zeros da função zeta de Riemann)
+- [ ] Criar `src/axiom/engines/tensor_complexity.py` (ranks de tensores, multiplicação de matrizes)
+- [ ] Criar `src/axiom/engines/topology.py` (invariantes topológicos, variedades)
+- [ ] Criar `src/axiom/engines/functional_analysis.py` (subespaços invariantes)
+- [ ] Adicionar tools MCP correspondentes para cada engine acima
+- [ ] Criar testes para cada engine de domínio
+
+#### Fase D — Produto e Autoformalização (P5-01, P5-02)
+- [ ] Criar `src/axiom/formalization.py` com pipeline informal → Lean 4
+- [ ] Adicionar tool MCP `math_formalize`
+- [ ] Expandir `apps/desktop/` (interface React + Tauri, bridge JSON-RPC, gerenciador de engines)
+- [ ] Criar testes de formalização e de interface desktop
+
+#### Fase E — Documentação e ADRs
+- [ ] Criar ADR para cada novo módulo P3/P4/P5 em `docs/adr/`
+- [ ] Atualizar `README.md` com nova matriz de operações × engines
+- [ ] Atualizar `AGENTS.md` com novas skills e ferramentas
+- [ ] Atualizar `RESEARCH.md` com referências às novas áreas de domínio
+
+#### Fase F — Validação e Release
+- [ ] Executar suíte de testes existente (143 testes) — não regressar
+- [ ] Executar novos testes P3/P4/P5
+- [ ] Job CI `pip-audit` e SAST (Bandit/CodeQL)
+- [ ] Smoke test de instalação limpa de `.whl`
+- [ ] Tag de release `v0.4.0`
+
