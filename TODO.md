@@ -449,6 +449,30 @@ Esta seção organiza os novos gaps em três níveis de prioridade:
 - `docs/adr/0034-axiom-desktop-tauri-client-and-persistent-jsonrpc-bridge.md` — referência de arquitetura.
 - `tests/desktop/` — testes de interface (planejado).
 
+#### P5-03: Absorção de funcionalidades do OpenAI Prism (escrita científica com IA)
+**Referência:** [OpenAI — Prism to Codex migration guide](https://help.openai.com/en/articles/20001615-prism-to-codex-migration-guide#top)
+
+**Contexto:** A OpenAI anunciou o encerramento do Prism (workspace científico com GPT-5.2, LaTeX, equações, citações e colaboração em tempo real) em 1º de janeiro de 2027. O AXIOM deve absorver as funcionalidades principais do Prism para que pesquisadores não dependam de um serviço de terceiros sujeito a desligamento repentino — reforçando o fail-closed e a soberania dos dados.
+
+**Funcionalidades do Prism a absorver no AXIOM:**
+- Workspace nativo de IA para escrita científica e colaboração (manuscritos, equações, citações, figuras).
+- Integração de modelo de raciocínio matemático/científico diretamente no documento (contexto completo do projeto: texto, equações, referências, estrutura).
+- Busca e integração de literatura (arXiv/zbMATH) no contexto do manuscrito.
+- Conversão de equações/diagramas em LaTeX (TikZ).
+- Colaboração em tempo real entre coautores com edições e comentários refletidos imediatamente.
+- Exportação de projetos (ZIP) e backup de dados antes de desligamentos de serviços externos.
+
+**Onde implementar:**
+- `apps/desktop/` — workspace de escrita científica (substitui ou amplia o MVP de chat atual).
+- `src/axiom/investigation/dossier.py` — dossiês de investigação como documentos científicos editáveis.
+- `src/axiom/mcp_server.py` — ferramentas de busca/integração de literatura (arXiv, zbMATH) e exportação de evidências.
+- `docs/adr/` — novo ADR documentando a absorção de funcionalidades do Prism e política de não-dependência de serviços de terceiros.
+
+**Critérios de aceite:**
+- O desktop permite editar manuscritos LaTeX com assistência de IA e exibição de garantias epistêmicas.
+- Exportação de projetos/dossiês em formato portável (ZIP/markdown/LaTeX) sem dependência de nuvem da OpenAI.
+- Nenhuma funcionalidade depende de endpoint externo da OpenAI que possa ser desligado (fail-closed).
+
 ---
 
 ### 4.5 Matriz de Implementação por Versão
