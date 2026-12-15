@@ -175,48 +175,126 @@
       </div>
     </aside>
 
-    <!-- Body / Chat -->
+    <!-- Body / Prism-like Workspace -->
     <main class="flex-1 flex flex-col min-w-0 bg-axiom-void/90">
       <div class="h-11 border-b border-axiom-lavender/15 bg-axiom-surface/80 flex items-center justify-between px-4">
         <div class="flex items-center gap-2">
           <span id="viewTitle" class="font-semibold text-sm text-axiom-ice">Tudo</span>
-          <span id="viewSubtitle" class="text-[10px] font-mono text-axiom-lilacMuted">Interface de chat — AXIOM CLI via API</span>
+          <span id="viewSubtitle" class="text-[10px] font-mono text-axiom-lilacMuted">Workspace científico — Editor LaTeX + Preview + IA</span>
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-2">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           <span class="text-[10px] font-mono text-emerald-400">API online</span>
+          <button onclick="toggleAIPanel()" id="aiPanelToggle" class="px-2 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">IA ▼</button>
         </div>
       </div>
 
-      <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4" id="chatContainer">
-        <div class="text-center py-8">
-          <div class="w-12 h-12 rounded-full bg-axiom-electric/20 flex items-center justify-center mx-auto mb-3 text-axiom-electric">✦</div>
-          <p class="text-axiom-lilac text-sm">Envie uma expressão matemática ou afirmação.</p>
-          <p class="text-[11px] text-axiom-lilacMuted mt-1">Ex: "x^2 - 5x + 6 = 0" ou "sin(x)^2 + cos(x)^2 = 1"</p>
-        </div>
-      </div>
-
-      <div class="border-t border-axiom-lavender/15 bg-axiom-surface/90 p-3 sm:p-4">
-        <form id="chatForm" class="flex items-end gap-2">
-          <div class="flex-1 relative">
-            <input id="chatInput" type="text" placeholder="Digite uma expressão matemática..."
-              class="w-full pl-4 pr-14 py-2.5 rounded-xl bg-axiom-void/90 border border-axiom-lavender/25 focus:border-axiom-cyan focus:outline-none font-mono text-sm text-axiom-ice placeholder-axiom-lilacMuted/60" />
-            <button type="button" id="micBtn" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-axiom-elevated text-axiom-cyan flex items-center justify-center hover:bg-axiom-violet/30 transition cursor-pointer" title="Microfone">
-              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-              <span id="micStatus" class="absolute bottom-[-18px] left-1/2 -translate-x-1/2 text-[10px] text-axiom-peach opacity-0 transition-opacity">Escutando...</span>
-            </button>
+      <!-- Editor + Preview split -->
+      <div class="flex-1 flex overflow-hidden">
+        <!-- Left: LaTeX Editor -->
+        <div class="w-1/2 border-r border-axiom-lavender/15 flex flex-col min-w-0 bg-axiom-surface/50">
+          <div class="h-9 border-b border-axiom-lavender/15 bg-axiom-void/60 flex items-center justify-between px-3">
+            <div class="flex items-center gap-2">
+              <span class="text-axiom-cyan text-xs">✦</span>
+              <span class="font-semibold text-xs text-axiom-ice">Editor LaTeX</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-axiom-electric/20 text-axiom-lavender border border-axiom-lavender/25">.tex</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button onclick="compileLatex()" class="btn-axiom-primary px-3 py-1 rounded text-xs font-medium">Compilar</button>
+              <button onclick="insertTemplate('article')" class="px-2 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Template</button>
+            </div>
           </div>
-          <button type="submit" class="btn-axiom-primary px-5 py-2.5 rounded-xl font-semibold text-xs text-axiom-ice flex items-center justify-center gap-2 shrink-0 cursor-pointer">
-            <span>Enviar</span>
-          </button>
-        </form>
+          <textarea id="latexEditor" class="flex-1 w-full p-4 font-mono text-sm text-axiom-ice bg-axiom-void/90 border-none focus:outline-none resize-none placeholder-axiom-lilacMuted/40" placeholder="% Digite seu documento LaTeX aqui...
+\documentclass{article}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{graphicx}
 
-        <div class="flex items-center justify-between mt-2 px-1 text-[10px] font-mono text-axiom-lilacMuted">
-          <span id="ttsStatus" class="flex items-center gap-1">
-            <span class="w-2 h-2 rounded-full bg-axiom-lavender/50"></span>
-            TTS: <span id="ttsLabel">desligado</span>
-          </span>
-          <button onclick="toggleTTS()" class="px-2 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender cursor-pointer">Alternar TTS</button>
+\title{Seu Artigo}
+\author{Autor}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Introdução}
+
+Seu texto aqui.
+
+\subsection{Equações}
+
+Exemplo: $$E = mc^2$$
+
+Inline: $x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$
+
+\end{document}"></textarea>
+        </div>
+
+        <!-- Right: Preview -->
+        <div class="w-1/2 flex flex-col min-w-0 bg-axiom-void/90">
+          <div class="h-9 border-b border-axiom-lavender/15 bg-axiom-void/60 flex items-center justify-between px-3">
+            <div class="flex items-center gap-2">
+              <span class="text-axiom-lavender text-xs">✦</span>
+              <span class="font-semibold text-xs text-axiom-ice">Preview (PDF renderizado)</span>
+            </div>
+            <div class="flex items-center gap-1 text-[10px] font-mono text-axiom-lilacMuted" id="compileStatus">
+              <span class="w-2 h-2 rounded-full bg-axiom-lavender/50"></span>
+              Aguardando compilação...
+            </div>
+          </div>
+          <div id="pdfPreview" class="flex-1 p-4 overflow-auto bg-white/5 relative">
+            <div class="absolute inset-0 flex items-center justify-center text-axiom-lilacMuted">
+              <div class="text-center">
+                <svg class="w-16 h-16 mx-auto mb-2 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                <p>Compile o LaTeX para ver o preview</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom: AI Panel (collapsible) -->
+      <div id="aiPanel" class="h-64 border-t border-axiom-lavender/15 bg-axiom-surface/90 flex flex-col overflow-hidden">
+        <div class="h-9 border-b border-axiom-lavender/15 bg-axiom-void/60 flex items-center justify-between px-3">
+          <div class="flex items-center gap-2">
+            <span class="text-axiom-electric text-xs">✦</span>
+            <span class="font-semibold text-xs text-axiom-ice">Assistente IA — Contexto do Projeto</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-mono text-axiom-lilacMuted" id="aiContextInfo">Contexto: projeto atual</span>
+            <button onclick="clearAIChat()" class="px-2 py-1 rounded bg-axiom-elevated hover:bg-axiom-peach/30 text-xs text-axiom-peach border border-axiom-peach/20">Limpar</button>
+          </div>
+        </div>
+
+        <!-- AI Actions Bar -->
+        <div class="h-10 border-b border-axiom-lavender/10 bg-axiom-void/50 flex items-center gap-2 px-3">
+          <span class="text-[10px] text-axiom-lilacMuted">Ações rápidas:</span>
+          <button onclick="aiAction('summarize')" class="px-2.5 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Sumarizar</button>
+          <button onclick="aiAction('proofread')" class="px-2.5 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Revisar</button>
+          <button onclick="aiAction('find_literature')" class="px-2.5 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Buscar literatura</button>
+          <button onclick="aiAction('insert_equation')" class="px-2.5 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Inserir equação</button>
+          <button onclick="aiAction('fix_latex')" class="px-2.5 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Corrigir LaTeX</button>
+        </div>
+
+        <!-- AI Chat Messages -->
+        <div id="aiChatContainer" class="flex-1 overflow-y-auto p-3 space-y-3">
+          <div class="text-center py-4 text-axiom-lilacMuted text-xs">
+            <p>Selecione uma ação acima ou digite abaixo.</p>
+            <p class="mt-1">O assistente tem acesso ao conteúdo do editor LaTeX.</p>
+          </div>
+        </div>
+
+        <!-- AI Input -->
+        <div class="border-t border-axiom-lavender/15 bg-axiom-void/60 p-3">
+          <form id="aiForm" class="flex items-end gap-2" onsubmit="sendAIMessage(event)">
+            <div class="flex-1 relative">
+              <input id="aiInput" type="text" placeholder="Pergunte sobre o documento, peça uma equação, busque uma referência..."
+                class="w-full pl-4 pr-14 py-2 rounded-lg bg-axiom-void/90 border border-axiom-lavender/25 focus:border-axiom-cyan focus:outline-none font-mono text-sm text-axiom-ice placeholder-axiom-lilacMuted/60" />
+              <button type="button" id="aiMicBtn" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-axiom-elevated text-axiom-cyan flex items-center justify-center hover:bg-axiom-violet/30 transition cursor-pointer" title="Microfone">
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              </button>
+            </div>
+            <button type="submit" class="btn-axiom-primary px-4 py-2 rounded-lg font-semibold text-xs text-axiom-ice shrink-0 cursor-pointer">Enviar</button>
+          </form>
         </div>
       </div>
     </main>
@@ -226,7 +304,7 @@
 
   <script>
     /* ========================================================================
-     * AXIOM Desktop — Interface de Chat (funcional, conectada à API real)
+     * AXIOM Desktop — Prism-like Workspace (funcional, conectada à API real)
      * ======================================================================== */
     const API_BASE = 'http://localhost:8765';
 
@@ -234,11 +312,13 @@
       view: 'tudo',          // 'tudo' | 'tarefas' | 'criar'
       activeSessionId: null,
       sessions: [],          // { id, title, createdAt, lastMessage }
-      messages: [],          // { id, role, content, latex, guarantee, ts }
+      latexContent: '',      // current editor content
+      aiMessages: [],        // { id, role, content, ts }
       ttsEnabled: false,
       speechSynth: window.speechSynthesis,
       micActive: false,
       recognition: null,
+      aiPanelOpen: true,
     };
 
     const $ = (sel) => document.querySelector(sel);
@@ -251,10 +331,6 @@
     }
 
     function rpcLog(msg) {
-      const line = document.createElement('div');
-      line.className = 'text-[10px] font-mono text-axiom-lilacMuted';
-      line.textContent = '[' + new Date().toLocaleTimeString('pt-BR', { hour12: false }) + '] ' + msg;
-      // log silencioso no console apenas
       console.log('[AXIOM]', msg);
     }
 
@@ -325,18 +401,24 @@
       const sess = { id, title: 'Nova sessão', createdAt: new Date().toISOString(), lastMessage: '' };
       state.sessions.unshift(sess);
       state.activeSessionId = id;
-      state.messages = [];
+      state.latexContent = '';
+      state.aiMessages = [];
+      $('#latexEditor').value = '';
       renderSessions();
-      renderChat();
+      renderAIChat();
+      renderPreview();
       rpcLog('Nova sessão criada: ' + id);
       showToast('Sessão criada', 'cyan');
     }
 
     function abrirSessao(id) {
       state.activeSessionId = id;
-      state.messages = [];
+      state.latexContent = '';
+      state.aiMessages = [];
+      $('#latexEditor').value = '';
       renderSessions();
-      renderChat();
+      renderAIChat();
+      renderPreview();
       rpcLog('Sessão aberta: ' + id);
     }
 
@@ -350,47 +432,115 @@
             : 'text-axiom-lilac hover:text-axiom-ice hover:bg-white/5 border border-transparent');
       });
       $('#viewTitle').textContent = view === 'tudo' ? 'Tudo' : (view === 'tarefas' ? 'Tarefas' : 'Criar');
-      $('#viewSubtitle').textContent = view === 'tudo' ? 'Interface de chat — AXIOM CLI via API'
+      $('#viewSubtitle').textContent = view === 'tudo' ? 'Workspace científico — Editor LaTeX + Preview + IA'
         : (view === 'tarefas' ? 'Gerenciamento de tarefas' : 'Criar nova expressão/prova');
       rpcLog('Visualização alterada: ' + view);
     }
 
-    /* ---------- Chat ---------- */
-    function adicionarMensagem(role, content, extra = {}) {
-      const msg = {
-        id: Date.now().toString() + Math.random().toString(36).slice(2),
-        role, // 'user' | 'axiom'
-        content,
-        ts: new Date(),
-        ...extra,
-      };
-      state.messages.push(msg);
-      return msg;
-    }
-
-    function renderChat() {
-      const container = $('#chatContainer');
-      if (!container) return;
-
-      if (state.messages.length === 0) {
-        container.innerHTML = `
-          <div class="text-center py-8">
-            <div class="w-12 h-12 rounded-full bg-axiom-electric/20 flex items-center justify-center mx-auto mb-3 text-axiom-electric">✦</div>
-            <p class="text-axiom-lilac text-sm">Envie uma expressão matemática ou afirmação.</p>
-            <p class="text-[11px] text-axiom-lilacMuted mt-1">Ex: "x^2 - 5x + 6 = 0" ou "sin(x)^2 + cos(x)^2 = 1"</p>
+    /* ---------- Editor LaTeX ---------- */
+    function renderPreview() {
+      const preview = $('#pdfPreview');
+      if (!preview) return;
+      const latex = state.latexContent || '';
+      if (!latex.trim()) {
+        preview.innerHTML = `
+          <div class="absolute inset-0 flex items-center justify-center text-axiom-lilacMuted">
+            <div class="text-center">
+              <svg class="w-16 h-16 mx-auto mb-2 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+              <p>Compile o LaTeX para ver o preview</p>
+            </div>
           </div>
         `;
         return;
       }
+      // Render math blocks inline with KaTeX for preview
+      const displayMath = latex.match(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g) || [];
+      const inlineMath = latex.match(/\$[^$]+?\$/g) || [];
+      let html = esc(latex).replace(/\n/g, '<br>');
+      // Simple KaTeX render of display math
+      displayMath.forEach((block, i) => {
+        const content = block.replace(/^\\\[/, '').replace(/\\\]$/, '').replace(/^\$\$/, '').replace(/\$\$$/, '');
+        html = html.replace(esc(block), '<div class="my-2 text-center">' + content + '</div><script>katex.render(`' + esc(content) + '`, document.currentScript.previousElementSibling, { throwOnError: false, displayMode: true });</script>');
+      });
+      preview.innerHTML = '<div class="p-4 max-w-lg mx-auto text-axiom-ice leading-relaxed whitespace-pre-wrap font-mono text-sm">' + html + '</div>';
+      $('#compileStatus').innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span class="text-[10px] font-mono text-emerald-400">Pronto</span>';
+    }
 
-      container.innerHTML = state.messages.map((m) => {
+    function compileLatex() {
+      const editor = $('#latexEditor');
+      if (!editor) return;
+      state.latexContent = editor.value;
+      const status = $('#compileStatus');
+      status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach animate-pulse"></span><span class="text-[10px] font-mono text-axiom-peach">Compilando...</span>';
+      // Send to API for validation/compilation
+      apiFetch('/api/compile-latex', {
+        method: 'POST',
+        body: JSON.stringify({ latex: state.latexContent, session_id: state.activeSessionId || 'default' }),
+      }).then((res) => {
+        status.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-[10px] font-mono text-emerald-400">Compilado</span>';
+        renderPreview();
+        rpcLog('LaTeX compilado via API');
+      }).catch((err) => {
+        status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach"></span><span class="text-[10px] font-mono text-axiom-peach">Erro</span>';
+        renderPreview();
+      });
+    }
+
+    function insertTemplate(kind) {
+      const editor = $('#latexEditor');
+      if (!editor) return;
+      const templates = {
+        article: '\\documentclass{article}\n\\usepackage{amsmath, amssymb, amsthm}\n\\usepackage{graphicx}\n\n\\title{Título}\n\\author{Autor}\n\\date{\\today}\n\n\\begin{document}\n\\maketitle\n\n\\section{Introdução}\n\nSeu texto aqui.\n\n\\subsection{Equações}\n\nExemplo: $$\nE = mc^2\n$$\n\nInline: \\(x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}\\)\n\n\\end{document}',
+        letter: '\\documentclass{article}\n\\usepackage[utf8]{inputenc}\n\n\\begin{document}\n\\noindent Prezado,\n\n\\vspace{1em}\n\nSeu texto aqui.\n\n\\vspace{1em}\n\nAtenciosamente,\n\\\\\n\\textbf{Seu Nome}\n\n\\end{document}',
+        report: '\\documentclass{report}\n\\usepackage{amsmath, amssymb}\n\n\\title{Relatório}\n\\author{Autor}\n\\date{\\today}\n\n\\begin{document}\n\\maketitle\n\n\\chapter{Capítulo 1}\n\n\\section{Seção}\n\nConteúdo.\n\n\\end{document}',
+      };
+      editor.value = templates[kind] || templates.article;
+      state.latexContent = editor.value;
+      renderPreview();
+      rpcLog('Template inserido: ' + kind);
+    }
+
+    /* ---------- AI Panel ---------- */
+    function toggleAIPanel() {
+      state.aiPanelOpen = !state.aiPanelOpen;
+      const panel = $('#aiPanel');
+      const btn = $('#aiPanelToggle');
+      if (!panel || !btn) return;
+      if (state.aiPanelOpen) {
+        panel.classList.remove('h-0', 'border-0', 'overflow-hidden');
+        panel.classList.add('h-64', 'border-t', 'border-axiom-lavender/15');
+        btn.textContent = 'IA ▲';
+      } else {
+        panel.classList.remove('h-64', 'border-t', 'border-axiom-lavender/15');
+        panel.classList.add('h-0', 'border-0', 'overflow-hidden');
+        btn.textContent = 'IA ▼';
+      }
+    }
+
+    function clearAIChat() {
+      state.aiMessages = [];
+      renderAIChat();
+      rpcLog('Chat IA limpo');
+      showToast('Chat IA limpo', 'cyan');
+    }
+
+    function renderAIChat() {
+      const container = $('#aiChatContainer');
+      if (!container) return;
+      if (state.aiMessages.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-4 text-axiom-lilacMuted text-xs">
+            <p>Selecione uma ação acima ou digite abaixo.</p>
+            <p class="mt-1">O assistente tem acesso ao conteúdo do editor LaTeX.</p>
+          </div>
+        `;
+        return;
+      }
+      container.innerHTML = state.aiMessages.map((m) => {
         const isUser = m.role === 'user';
         const bubbleClass = isUser ? 'msg-user' : 'msg-axiom';
         const avatar = isUser ? '👤' : '✦';
-        const avatarClass = isUser ? 'bg-axiom-lavender/20 text-axiom-lavender' : 'bg-axiom-electric/20 text-axiom-electric';
-        const latex = m.latex ? '<div class="mt-1.5 text-axiom-ice font-semibold">' + esc(m.latex) + '</div>' : '';
-        const guarantee = m.guarantee ? '<span class="text-[10px] font-mono mt-1 px-1.5 py-0.5 rounded bg-axiom-elevated border border-axiom-lavender/20 text-axiom-lavender">' + esc(m.guarantee) + '</span>' : '';
-        const ts = m.ts ? m.ts.toLocaleTimeString ? new Date(m.ts).toLocaleTimeString('pt-BR', { hour12: false }) : m.ts : '';
+        const ts = m.ts ? new Date(m.ts).toLocaleTimeString('pt-BR', { hour12: false }) : '';
         return `
           <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
             <div class="max-w-[80%] ${bubbleClass} rounded-2xl p-3 text-sm ${isUser ? 'rounded-tr-none' : 'rounded-tl-none'}">
@@ -399,13 +549,103 @@
                 <span class="text-[10px] font-mono text-axiom-lilacMuted ml-2">${esc(ts)}</span>
               </div>
               <div class="text-axiom-ice leading-relaxed whitespace-pre-wrap">${esc(m.content)}</div>
-              ${latex}
-              ${guarantee}
             </div>
           </div>
         `;
       }).join('');
       container.scrollTop = container.scrollHeight;
+    }
+
+    function adicionarAIMensagem(role, content) {
+      const msg = {
+        id: Date.now().toString() + Math.random().toString(36).slice(2),
+        role,
+        content,
+        ts: new Date(),
+      };
+      state.aiMessages.push(msg);
+      return msg;
+    }
+
+    async function aiAction(action) {
+      const latex = state.latexContent || '';
+      if (!latex.trim()) {
+        showToast('Digite algo no editor primeiro', 'peach');
+        return;
+      }
+      const btnLabels = {
+        summarize: 'Sumarizar',
+        proofread: 'Revisar',
+        find_literature: 'Buscar literatura',
+        insert_equation: 'Inserir equação',
+        fix_latex: 'Corrigir LaTeX',
+      };
+      const promptMap = {
+        summarize: 'Sumarize este documento LaTeX em português, destacando os pontos principais.',
+        proofread: 'Revise este documento LaTeX em português, sugerindo correções de gramática, clareza e estrutura.',
+        find_literature: 'Sugira referências bibliográficas relevantes (arXiv/zbMATH) para este documento LaTeX.',
+        insert_equation: 'Sugira equações matemáticas relevantes para este documento LaTeX, com código LaTeX pronto para copiar.',
+        fix_latex: 'Corrija erros de sintaxe LaTeX neste documento e sugira melhorias de formatação.',
+      };
+      const prompt = promptMap[action] || '';
+      adicionarAIMensagem('user', '[Ação: ' + btnLabels[action] + ']');
+      renderAIChat();
+      const thinking = adicionarAIMensagem('axiom', 'Processando...');
+      renderAIChat();
+      try {
+        const res = await apiFetch('/api/ai-action', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: action,
+            prompt: prompt,
+            latex: latex,
+            investigation_id: state.activeSessionId && state.activeSessionId !== 'default' ? state.activeSessionId : null,
+          }),
+        });
+        state.aiMessages = state.aiMessages.filter((m) => m.id !== thinking.id);
+        const valor = res.value ?? res.result ?? res.output ?? JSON.stringify(res, null, 2);
+        adicionarAIMensagem('axiom', String(valor));
+        renderAIChat();
+        falar(String(valor).slice(0, 200));
+        rpcLog('Ação IA: ' + action);
+      } catch (err) {
+        state.aiMessages = state.aiMessages.filter((m) => m.id !== thinking.id);
+        adicionarAIMensagem('axiom', 'Erro: ' + err.message);
+        renderAIChat();
+      }
+    }
+
+    async function sendAIMessage(event) {
+      event.preventDefault();
+      const input = $('#aiInput');
+      if (!input || !input.value.trim()) return;
+      const texto = input.value.trim();
+      input.value = '';
+      adicionarAIMensagem('user', texto);
+      renderAIChat();
+      const thinking = adicionarAIMensagem('axiom', 'Processando...');
+      renderAIChat();
+      try {
+        const res = await apiFetch('/api/ai-action', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'chat',
+            prompt: texto,
+            latex: state.latexContent,
+            investigation_id: state.activeSessionId && state.activeSessionId !== 'default' ? state.activeSessionId : null,
+          }),
+        });
+        state.aiMessages = state.aiMessages.filter((m) => m.id !== thinking.id);
+        const valor = res.value ?? res.result ?? res.output ?? JSON.stringify(res, null, 2);
+        adicionarAIMensagem('axiom', String(valor));
+        renderAIChat();
+        falar(String(valor).slice(0, 200));
+        rpcLog('Mensagem IA enviada');
+      } catch (err) {
+        state.aiMessages = state.aiMessages.filter((m) => m.id !== thinking.id);
+        adicionarAIMensagem('axiom', 'Erro: ' + err.message);
+        renderAIChat();
+      }
     }
 
     function falar(texto) {
@@ -420,54 +660,76 @@
       }
     }
 
-    /* ---------- Envio de mensagem ---------- */
-    async function enviarMensagem(texto) {
-      if (!texto || !texto.trim()) return;
-      texto = texto.trim();
-
-      // Adiciona mensagem do usuário
-      adicionarMensagem('user', texto);
-      renderChat();
-
-      // Mensagem de "digitando" da AXIOM
-      const thinking = adicionarMensagem('axiom', 'Processando...', { guarantee: 'processing' });
-      renderChat();
-      falar('Processando sua solicitação.');
-
-      try {
-        // Tenta /api/solve primeiro; se falhar, tenta /api/investigate
-        let res;
-        try {
-          res = await apiFetch('/api/solve', {
-            method: 'POST',
-            body: JSON.stringify({ expression: texto, engine: 'sympy', session_id: state.activeSessionId || 'default' }),
-          });
-        } catch (e1) {
-          res = await apiFetch('/api/investigate', {
-            method: 'POST',
-            body: JSON.stringify({ statement: texto, investigation_id: state.activeSessionId && state.activeSessionId !== 'default' ? state.activeSessionId : null }),
-          });
-        }
-
-        // Remove a mensagem de "processando"
-        state.messages = state.messages.filter((m) => m.id !== thinking.id);
-
-        const valor = res.value ?? res.result ?? res.output ?? JSON.stringify(res, null, 2);
-        const latex = res.latex ?? null;
-        const guarantee = res.guarantee ?? 'unverified';
-
-        adicionarMensagem('axiom', String(valor), { latex, guarantee, ts: new Date() });
-        renderChat();
-        falar(String(valor).slice(0, 200));
-        rpcLog('Resposta recebida: guarantee=' + guarantee);
-
-      } catch (err) {
-        state.messages = state.messages.filter((m) => m.id !== thinking.id);
-        adicionarMensagem('axiom', 'Erro: ' + err.message, { guarantee: 'error' });
-        renderChat();
-        falar('Ocorreu um erro ao processar.');
+    /* ---------- Microfone (Web Speech API) ---------- */
+    function initMic(buttonId, inputId) {
+      const btn = $(buttonId);
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        if (btn) btn.style.display = 'none';
+        rpcLog('Web Speech API não suportada');
+        return;
       }
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'pt-BR';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        state.micActive = true;
+        btn.classList.add('bg-axiom-peach', 'text-axiom-peach');
+        btn.classList.remove('bg-axiom-elevated', 'text-axiom-cyan');
+        rpcLog('Microfone ativado');
+      };
+      recognition.onend = () => {
+        state.micActive = false;
+        btn.classList.remove('bg-axiom-peach', 'text-axiom-peach');
+        btn.classList.add('bg-axiom-elevated', 'text-axiom-cyan');
+        rpcLog('Microfone desativado');
+      };
+      recognition.onresult = (event) => {
+        const texto = event.results[0][0].transcript;
+        const input = $(inputId);
+        if (input) input.value = texto;
+        rpcLog('Reconhecido: ' + texto);
+      };
+      recognition.onerror = (event) => {
+        rpcLog('Erro microfone: ' + event.error);
+        state.micActive = false;
+        btn.classList.remove('bg-axiom-peach', 'text-axiom-peach');
+        btn.classList.add('bg-axiom-elevated', 'text-axiom-cyan');
+      };
+
+      btn.addEventListener('click', () => {
+        if (state.micActive) {
+          recognition.stop();
+        } else {
+          try { recognition.start(); } catch (err) {
+            rpcLog('Não foi possível iniciar microfone: ' + err.message);
+            showToast('Microfone não disponível neste navegador', 'peach');
+          }
+        }
+      });
     }
+
+    /* ---------- Editor change listener ---------- */
+    function initEditor() {
+      const editor = $('#latexEditor');
+      if (!editor) return;
+      editor.addEventListener('input', () => {
+        state.latexContent = editor.value;
+        renderPreview();
+      });
+    }
+
+    /* ---------- TTS toggle ---------- */
+    window.toggleTTS = () => {
+      state.ttsEnabled = !state.ttsEnabled;
+      const label = $('#ttsLabel');
+      const dot = $('#ttsStatus .w-2');
+      if (label) label.textContent = state.ttsEnabled ? 'ligado' : 'desligado';
+      if (dot) dot.className = 'w-2 h-2 rounded-full ' + (state.ttsEnabled ? 'bg-axiom-cyan' : 'bg-axiom-lavender/50');
+      rpcLog('TTS ' + (state.ttsEnabled ? 'ligado' : 'desligado'));
+    };
 
     /* ---------- Inicialização ---------- */
     document.addEventListener('DOMContentLoaded', () => {
@@ -476,76 +738,17 @@
       carregarSessoes();
       novaSessao();
 
-      // Form do chat
-      const form = $('#chatForm');
-      const input = $('#chatInput');
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        enviarMensagem(input.value);
-        input.value = '';
-        input.focus();
-      });
+      // Editor
+      initEditor();
+      renderPreview();
 
-      // Microfone (Web Speech API)
-      const micBtn = $('#micBtn');
-      const micStatus = $('#micStatus');
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        state.recognition = new SpeechRecognition();
-        state.recognition.lang = 'pt-BR';
-        state.recognition.continuous = false;
-        state.recognition.interimResults = false;
-
-        state.recognition.onstart = () => {
-          state.micActive = true;
-          micBtn.classList.add('bg-axiom-peach', 'text-axiom-peach');
-          micBtn.classList.remove('bg-axiom-elevated', 'text-axiom-cyan');
-          micStatus.style.opacity = '1';
-          rpcLog('Microfone ativado');
-        };
-        state.recognition.onend = () => {
-          state.micActive = false;
-          micBtn.classList.remove('bg-axiom-peach', 'text-axiom-peach');
-          micBtn.classList.add('bg-axiom-elevated', 'text-axiom-cyan');
-          micStatus.style.opacity = '0';
-          rpcLog('Microfone desativado');
-        };
-        state.recognition.onresult = (event) => {
-          const texto = event.results[0][0].transcript;
-          input.value = texto;
-          rpcLog('Reconhecido: ' + texto);
-        };
-        state.recognition.onerror = (event) => {
-          rpcLog('Erro microfone: ' + event.error);
-          micStatus.style.opacity = '0';
-          state.micActive = false;
-        };
-
-        micBtn.addEventListener('click', () => {
-          if (state.micActive) {
-            state.recognition.stop();
-          } else {
-            try { state.recognition.start(); } catch (err) {
-              rpcLog('Não foi possível iniciar microfone: ' + err.message);
-              showToast('Microfone não disponível neste navegador', 'peach');
-            }
-          }
-        });
-      } else {
-        micBtn.style.display = 'none';
-        rpcLog('Web Speech API não suportada');
-      }
+      // Microfones (chat antigo removido; mantemos apenas no painel IA)
+      initMic('#aiMicBtn', '#aiInput');
 
       // TTS toggle
-      window.toggleTTS = () => {
-        state.ttsEnabled = !state.ttsEnabled;
-        $('#ttsLabel').textContent = state.ttsEnabled ? 'ligado' : 'desligado';
-        $('#ttsStatus .w-2').className = 'w-2 h-2 rounded-full ' + (state.ttsEnabled ? 'bg-axiom-cyan' : 'bg-axiom-lavender/50');
-        rpcLog('TTS ' + (state.ttsEnabled ? 'ligado' : 'desligado'));
-      };
+      window.toggleTTS();
 
-      input.focus();
-      rpcLog('AXIOM Chat inicializado · API: ' + API_BASE);
+      rpcLog('AXIOM Workspace inicializado · API: ' + API_BASE);
     });
   </script>
 </body>

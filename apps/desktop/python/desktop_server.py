@@ -230,6 +230,57 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, result)
             return
 
+        # API: compilar/validar LaTeX (workspace científico tipo Prism)
+        if path == "/api/compile-latex":
+            try:
+                payload = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                self._send_json(400, {"error": "invalid json"})
+                return
+            latex = payload.get("latex", "")
+            session_id = payload.get("session_id", "default")
+
+            if not latex.strip():
+                self._send_json(400, {"error": "latex é obrigatório"})
+                return
+
+            # Envia para o CLI do AXIOM como expressão para validação
+            cmd = ["solve", latex, "--engine", "sympy", "--json"]
+            result = run_axiom_cli(cmd)
+            result["latex"] = latex
+            result["session_id"] = session_id
+            result["compiled"] = result.get("ok", False)
+            self._send_json(200, result)
+            return
+
+        # API: ação de assistente IA (sumarizar, revisar, buscar literatura, etc.)
+        if path == "/api/ai-action":
+            try:
+                payload = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                self._send_json(400, {"error": "invalid json"})
+                return
+            action = payload.get("action", "")
+            latex = payload.get("latex", "")
+            prompt = payload.get("prompt", "")
+            investigation_id = payload.get("investigation_id")
+
+            if not action:
+                self._send_json(400, {"error": "action é obrigatório"})
+                return
+
+            full_statement = prompt + "\n\n--- DOCUMENTO LATEX ---\n" + latex
+            cmd = ["investigate", full_statement]
+            if investigation_id:
+                cmd += ["--investigation-id", investigation_id]
+            cmd += ["--json"]
+
+            result = run_axiom_cli(cmd)
+            result["action"] = action
+            result["statement"] = full_statement
+            self._send_json(200, result)
+            return
+
         # API: criar sessão
         if path == "/api/sessions":
             try:
