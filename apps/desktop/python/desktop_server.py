@@ -256,6 +256,10 @@ class DesktopRequestHandler(BaseHTTPRequestHandler):
                 "chat": chat,
                 "exported_at": __import__("datetime").datetime.now().isoformat(),
                 "format": "axiom-workspace-export-v1",
+                "workspace": {
+                    "has_pdf": (ws / "document.pdf").exists(),
+                    "has_compile_log": (ws / "compile.log").exists(),
+                },
             }
             fmt = (query.get("format", ["json"])[0] or "json").lower()
             if fmt == "json":

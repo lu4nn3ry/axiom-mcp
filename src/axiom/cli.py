@@ -739,6 +739,29 @@ def execute_cli_args(ax: Axiom, args: argparse.Namespace) -> MathResult:
         return ax.search_mathlib(args.query, max_results=args.max_results, online=args.online)
     elif cmd == "sat-solve":
         return ax.sat_solve(args.expression, mode=getattr(args, "mode", "sat_solve"))
+    elif cmd == "orchestrate":
+        agents = [a.strip() for a in str(getattr(args, "agents", "") or "").split(",") if a.strip()] or None
+        return ax.orchestrate(
+            args.problem,
+            agents=agents,
+            root=getattr(args, "root", ".axiom/orchestrator"),
+            run_id=getattr(args, "run_id", None),
+        )
+    elif cmd == "ledger-query":
+        return ax.ledger_query(
+            statement=getattr(args, "statement", None),
+            guarantee=getattr(args, "guarantee", None),
+            limit=getattr(args, "limit", 50),
+            db_path=getattr(args, "db_path", ".axiom/knowledge.db"),
+        )
+    elif cmd == "knowledge-query":
+        return ax.knowledge_query(
+            lemma_id=getattr(args, "lemma_id", None),
+            statement=getattr(args, "statement", None),
+            guarantee=getattr(args, "guarantee", None),
+            detect_cycles=bool(getattr(args, "detect_cycles", False)),
+            db_path=getattr(args, "db_path", ".axiom/knowledge.db"),
+        )
     elif cmd in ("literature", "zbmath", "lit"):
         return ax.search_literature(
             args.query,
@@ -896,4 +919,3 @@ def _safe_print(text: str) -> None:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
-
