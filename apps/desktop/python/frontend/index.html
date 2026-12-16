@@ -200,7 +200,18 @@
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-axiom-electric/20 text-axiom-lavender border border-axiom-lavender/25">.tex</span>
             </div>
             <div class="flex items-center gap-1">
-              <button onclick="compileLatex()" class="btn-axiom-primary px-3 py-1 rounded text-xs font-medium">Compilar</button>
+              <button onclick="validateMath()" class="px-3 py-1 rounded text-xs font-medium bg-axiom-elevated hover:bg-axiom-violet/30 text-axiom-lavender border border-axiom-lavender/20">Validar (AXIOM)</button>
+              <button onclick="compileLatex()" class="btn-axiom-primary px-3 py-1 rounded text-xs font-medium">Compilar LaTeX</button>
+              <button onclick="saveWorkspace()" class="px-2 py-1 rounded bg-axiom-elevated hover:bg-axiom-cyan/20 text-xs text-axiom-cyanSoft border border-axiom-cyan/20">Salvar</button>
+              <div class="relative inline-flex items-center gap-1">
+                <select id="exportFormat" class="px-2 py-1 rounded bg-axiom-elevated text-xs text-axiom-lavender border border-axiom-lavender/20">
+                  <option value="json">JSON</option>
+                  <option value="md">MD</option>
+                  <option value="tex">TeX</option>
+                  <option value="zip">ZIP</option>
+                </select>
+                <button onclick="exportWorkspace(document.getElementById('exportFormat').value)" class="px-2 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Exportar</button>
+              </div>
               <button onclick="insertTemplate('article')" class="px-2 py-1 rounded bg-axiom-elevated hover:bg-axiom-violet/30 text-xs text-axiom-lavender border border-axiom-lavender/20">Template</button>
             </div>
           </div>
@@ -232,23 +243,28 @@ Inline: $x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$
         <!-- Right: Preview -->
         <div class="w-1/2 flex flex-col min-w-0 bg-axiom-void/90">
           <div class="h-9 border-b border-axiom-lavender/15 bg-axiom-void/60 flex items-center justify-between px-3">
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 min-w-0">
               <span class="text-axiom-lavender text-xs">✦</span>
-              <span class="font-semibold text-xs text-axiom-ice">Preview (PDF renderizado)</span>
+              <span class="font-semibold text-xs text-axiom-ice">Preview (KaTeX parcial)</span>
+              <span id="workspaceStatus" class="text-[10px] font-mono text-axiom-lilacMuted ml-2">not saved</span>
             </div>
-            <div class="flex items-center gap-1 text-[10px] font-mono text-axiom-lilacMuted" id="compileStatus">
+            <div class="flex items-center gap-1 text-[10px] font-mono text-axiom-lilacMuted min-w-0" id="compileStatus">
               <span class="w-2 h-2 rounded-full bg-axiom-lavender/50"></span>
-              Aguardando compilação...
+              <span class="truncate">Aguardando compilação...</span>
             </div>
           </div>
           <div id="pdfPreview" class="flex-1 p-4 overflow-auto bg-white/5 relative">
             <div class="absolute inset-0 flex items-center justify-center text-axiom-lilacMuted">
               <div class="text-center">
                 <svg class="w-16 h-16 mx-auto mb-2 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                <p>Compile o LaTeX para ver o preview</p>
+                <p>Digite LaTeX e use "Validar (AXIOM)" ou "Compilar LaTeX"</p>
               </div>
             </div>
           </div>
+          <details class="border-t border-axiom-lavender/10 bg-axiom-void/40">
+            <summary class="px-3 py-2 text-[10px] font-mono text-axiom-lilacMuted cursor-pointer select-none">Compile / validation log</summary>
+            <pre id="compileLog" class="px-3 pb-3 text-[10px] font-mono text-axiom-lilacMuted whitespace-pre-wrap max-h-32 overflow-auto">No logs yet.</pre>
+          </details>
         </div>
       </div>
 
@@ -366,12 +382,11 @@ Inline: $x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$
     async function carregarSessoes() {
       try {
         const data = await apiFetch('/api/sessions');
-        state.sessions = (data && data.sessions ? data.sessions : []).map((s, i) => ({
-          id: s.id || 'sess-' + i,
-          title: s.title || 'Sessão ' + (i + 1),
-          createdAt: s.created_at || new Date().toISOString(),
-          lastMessage: '',
-        }));
+        const raw = (data && data.sessions ? data.sessions : []);
+        state.sessions = raw.map((s, i) => {
+          if (typeof s === 'string') return { id: s, title: s, createdAt: '', lastMessage: '' };
+          return { id: s.id || 'sess-' + i, title: s.title || ('Sessão ' + (i + 1)), createdAt: s.created_at || '', lastMessage: '' };
+        });
         renderSessions();
       } catch (err) {
         rpcLog('Falha ao carregar sessões: ' + err.message);
@@ -396,26 +411,52 @@ Inline: $x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$
       }).join('');
     }
 
-    function novaSessao() {
-      const id = 'sess-' + Date.now();
-      const sess = { id, title: 'Nova sessão', createdAt: new Date().toISOString(), lastMessage: '' };
-      state.sessions.unshift(sess);
-      state.activeSessionId = id;
-      state.latexContent = '';
-      state.aiMessages = [];
-      $('#latexEditor').value = '';
-      renderSessions();
-      renderAIChat();
-      renderPreview();
-      rpcLog('Nova sessão criada: ' + id);
-      showToast('Sessão criada', 'cyan');
+    async function novaSessao() {
+      try {
+        const res = await apiFetch('/api/sessions', { method: 'POST', body: JSON.stringify({ latex: '' }) });
+        const id = res.session_id || ('sess-' + Date.now());
+        const sess = { id, title: 'Sessão ' + (state.sessions.length + 1), createdAt: new Date().toISOString(), lastMessage: '' };
+        state.sessions.unshift(sess);
+        state.activeSessionId = id;
+        state.latexContent = '';
+        state.aiMessages = [];
+        $('#latexEditor').value = '';
+        setWorkspaceStatus('new session');
+        setCompileLog('No logs yet.');
+        renderSessions();
+        renderAIChat();
+        renderPreview();
+        rpcLog('Nova sessão criada: ' + id);
+        showToast('Sessão criada', 'cyan');
+      } catch (err) {
+        const id = 'sess-' + Date.now();
+        state.sessions.unshift({ id, title: 'Nova sessão (local)', createdAt: new Date().toISOString(), lastMessage: '' });
+        state.activeSessionId = id;
+        state.latexContent = '';
+        state.aiMessages = [];
+        $('#latexEditor').value = '';
+        setWorkspaceStatus('local only');
+        setCompileLog('No logs yet.');
+        renderSessions(); renderAIChat(); renderPreview();
+      }
     }
 
-    function abrirSessao(id) {
+    async function abrirSessao(id) {
       state.activeSessionId = id;
-      state.latexContent = '';
-      state.aiMessages = [];
-      $('#latexEditor').value = '';
+      try {
+        const data = await apiFetch('/api/sessions/' + encodeURIComponent(id) + '/workspace');
+        state.latexContent = data.latex || '';
+        state.aiMessages = Array.isArray(data.chat) ? data.chat : [];
+        $('#latexEditor').value = state.latexContent;
+        setWorkspaceStatus('loaded ' + (data.session?.updated_at || data.session?.created_at || ''));
+        setCompileLog('Workspace loaded for session ' + id);
+      } catch (err) {
+        state.latexContent = '';
+        state.aiMessages = [];
+        $('#latexEditor').value = '';
+        setWorkspaceStatus('load failed');
+        setCompileLog('Failed to load workspace: ' + err.message);
+      }
       renderSessions();
       renderAIChat();
       renderPreview();
@@ -447,43 +488,138 @@ Inline: $x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}$
           <div class="absolute inset-0 flex items-center justify-center text-axiom-lilacMuted">
             <div class="text-center">
               <svg class="w-16 h-16 mx-auto mb-2 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-              <p>Compile o LaTeX para ver o preview</p>
+              <p>Digite LaTeX e use "Validar (AXIOM)" ou "Compilar LaTeX"</p>
             </div>
           </div>
         `;
         return;
       }
-      // Render math blocks inline with KaTeX for preview
+      // Partial preview only (KaTeX on simple math blocks) — not full LaTeX rendering.
       const displayMath = latex.match(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g) || [];
-      const inlineMath = latex.match(/\$[^$]+?\$/g) || [];
       let html = esc(latex).replace(/\n/g, '<br>');
-      // Simple KaTeX render of display math
-      displayMath.forEach((block, i) => {
+      displayMath.forEach((block) => {
         const content = block.replace(/^\\\[/, '').replace(/\\\]$/, '').replace(/^\$\$/, '').replace(/\$\$$/, '');
-        html = html.replace(esc(block), '<div class="my-2 text-center">' + content + '</div><script>katex.render(`' + esc(content) + '`, document.currentScript.previousElementSibling, { throwOnError: false, displayMode: true });</script>');
+        html = html.replace(esc(block), `<div class="my-2 text-center" data-katex="${esc(content)}"></div>`);
       });
       preview.innerHTML = '<div class="p-4 max-w-lg mx-auto text-axiom-ice leading-relaxed whitespace-pre-wrap font-mono text-sm">' + html + '</div>';
-      $('#compileStatus').innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span class="text-[10px] font-mono text-emerald-400">Pronto</span>';
+      preview.querySelectorAll('[data-katex]').forEach((el) => {
+        try { katex.render(el.getAttribute('data-katex') || '', el, { throwOnError: false, displayMode: true }); } catch (_) {}
+      });
     }
 
-    function compileLatex() {
+    function setCompileLog(text) {
+      const el = $('#compileLog');
+      if (el) el.textContent = text || 'No logs yet.';
+    }
+    function setWorkspaceStatus(text) {
+      const el = $('#workspaceStatus');
+      if (el) el.textContent = text;
+    }
+
+    async function validateMath() {
       const editor = $('#latexEditor');
       if (!editor) return;
       state.latexContent = editor.value;
       const status = $('#compileStatus');
-      status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach animate-pulse"></span><span class="text-[10px] font-mono text-axiom-peach">Compilando...</span>';
-      // Send to API for validation/compilation
-      apiFetch('/api/compile-latex', {
-        method: 'POST',
-        body: JSON.stringify({ latex: state.latexContent, session_id: state.activeSessionId || 'default' }),
-      }).then((res) => {
-        status.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-[10px] font-mono text-emerald-400">Compilado</span>';
+      status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach animate-pulse"></span><span class="text-[10px] font-mono text-axiom-peach">Validando (AXIOM)...</span>';
+      try {
+        const res = await apiFetch('/api/validate-math', {
+          method: 'POST',
+          body: JSON.stringify({ expression: state.latexContent, session_id: state.activeSessionId || 'default' }),
+        });
+        const ok = !!res.ok || res.verified === true;
+        status.innerHTML = ok
+          ? '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-[10px] font-mono text-emerald-400">Validação AXIOM: ok</span>'
+          : '<span class="w-2 h-2 rounded-full bg-axiom-peach"></span><span class="text-[10px] font-mono text-axiom-peach">Validação AXIOM: inconclusiva/erro</span>';
+        setCompileLog('[validate-math]\n' + JSON.stringify({
+          ok: res.ok, verified: res.verified, guarantee: res.guarantee, engine: res.engine, error: res.error, value: res.value
+        }, null, 2));
         renderPreview();
-        rpcLog('LaTeX compilado via API');
-      }).catch((err) => {
-        status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach"></span><span class="text-[10px] font-mono text-axiom-peach">Erro</span>';
+        rpcLog('Validação AXIOM concluída');
+      } catch (err) {
+        status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach"></span><span class="text-[10px] font-mono text-axiom-peach">Erro validação</span>';
+        setCompileLog('[validate-math] error: ' + err.message);
+        rpcLog('Erro validação: ' + err.message);
+      }
+    }
+
+    async function compileLatex() {
+      const editor = $('#latexEditor');
+      if (!editor) return;
+      state.latexContent = editor.value;
+      const status = $('#compileStatus');
+      status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach animate-pulse"></span><span class="text-[10px] font-mono text-axiom-peach">Compilando LaTeX...</span>';
+      try {
+        const res = await apiFetch('/api/compile-latex', {
+          method: 'POST',
+          body: JSON.stringify({ latex: state.latexContent, session_id: state.activeSessionId || 'default' }),
+        });
+        if (res.compiled) {
+          status.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-[10px] font-mono text-emerald-400">LaTeX compilado (PDF)</span>';
+          rpcLog('LaTeX compilado: ' + (res.pdf_path || 'ok'));
+        } else if (res.available === false) {
+          status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach"></span><span class="text-[10px] font-mono text-axiom-peach">Compilador LaTeX indisponível</span>';
+          showToast(res.error || 'Compilador LaTeX não encontrado', 'peach');
+          rpcLog(res.error || 'Compilador LaTeX indisponível');
+        } else {
+          status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach"></span><span class="text-[10px] font-mono text-axiom-peach">Falha na compilação LaTeX</span>';
+          rpcLog('Falha compilação LaTeX');
+        }
+        const log = ['[compile-latex]',
+          'compiled=' + res.compiled + ' available=' + res.available + ' compiler=' + (res.compiler || '-'),
+          res.error ? ('error: ' + res.error) : '',
+          res.log_path ? ('log: ' + res.log_path) : '',
+          res.stderr_tail ? ('\n--- stderr tail ---\n' + res.stderr_tail) : '',
+          res.stdout_tail ? ('\n--- stdout tail ---\n' + res.stdout_tail) : ''
+        ].filter(Boolean).join('\n');
+        setCompileLog(log);
         renderPreview();
-      });
+      } catch (err) {
+        status.innerHTML = '<span class="w-2 h-2 rounded-full bg-axiom-peach"></span><span class="text-[10px] font-mono text-axiom-peach">Erro compilação</span>';
+        setCompileLog('[compile-latex] error: ' + err.message);
+        rpcLog('Erro compilação: ' + err.message);
+      }
+    }
+
+    async function saveWorkspace() {
+      const sid = state.activeSessionId || 'default';
+      state.latexContent = ($('#latexEditor')?.value) || state.latexContent || '';
+      try {
+        await apiFetch('/api/sessions/' + encodeURIComponent(sid) + '/workspace', {
+          method: 'POST',
+          body: JSON.stringify({ latex: state.latexContent, chat: state.aiMessages }),
+        });
+        setWorkspaceStatus('saved ' + new Date().toLocaleTimeString());
+        showToast('Workspace salvo', 'cyan');
+        rpcLog('Workspace salvo: ' + sid);
+      } catch (err) {
+        showToast('Falha ao salvar workspace', 'peach');
+        rpcLog('Erro salvar workspace: ' + err.message);
+      }
+    }
+
+    async function exportWorkspace(format = 'json') {
+      const sid = state.activeSessionId || 'default';
+      try {
+        const fmt = (format || 'json').toLowerCase();
+        const res = await fetch('/api/sessions/' + encodeURIComponent(sid) + '/export?format=' + encodeURIComponent(fmt));
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error(txt || ('HTTP ' + res.status));
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const ext = fmt === 'tex' ? '.tex' : (fmt === 'md' ? '.md' : (fmt === 'zip' ? '-workspace.zip' : '-workspace-export.json'));
+        a.download = sid + ext;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Workspace exportado (' + fmt + ')', 'violet');
+        rpcLog('Exportado: ' + sid + ' (' + fmt + ')');
+      } catch (err) {
+        showToast('Falha ao exportar: ' + err.message, 'peach');
+      }
     }
 
     function insertTemplate(kind) {

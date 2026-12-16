@@ -13,6 +13,7 @@ from axiom.literature import (
     search_literature,
     search_software,
     verify_citation,
+    _parse_arxiv_atom,
 )
 from axiom.mcp_server import TOOL_DEFINITIONS, dispatch_tool
 
@@ -190,3 +191,51 @@ class TestZbmathLiterature(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestArxivLiterature(unittest.TestCase):
+    def test_parse_arxiv_atom_offline(self):
+        xml = """<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <entry>
+    <id>http://arxiv.org/abs/2106.04664v1</id>
+    <updated>2021-06-08T19:39:55Z</updated>
+    <published>2021-06-08T19:39:55Z</published>
+    <title>zbMATH Open: API Solutions and Research Challenges</title>
+    <summary>  We present zbMATH Open, etc. </summary>
+    <author><name>Matteo Petrera</name></author>
+    <author><name>Dennis Trautwein</name></author>
+    <arxiv:doi>10.1234/example.doi</arxiv:doi>
+    <link href="http://arxiv.org/abs/2106.04664v1" rel="alternate" type="text/html"/>
+    <link title="pdf" href="http://arxiv.org/pdf/2106.04664v1" rel="related" type="application/pdf"/>
+    <arxiv:primary_category term="cs.DL"/>
+    <category term="cs.DL" scheme="http://arxiv.org/schemas/atom"/>
+  </entry>
+</feed>"""
+        recs = _parse_arxiv_atom(xml)
+        self.assertEqual(len(recs), 1)
+        r = recs[0]
+        self.assertEqual(r["arxiv"], "2106.04664")
+        self.assertEqual(r["doi"], "10.1234/example.doi")
+        self.assertIn("Matteo Petrera", r["authors"])
+        self.assertEqual(r["year"], 2021)
+        self.assertEqual(r["provenance"], "arXiv API (live Atom)")
+        self.assertIn("cs.DL", r["categories"])
+
+    def test_search_literature_arxiv_offline_fail_closed(self):
+        res = search_literature("riemann", online=False, source="arxiv")
+        self.assertTrue(res.ok)
+        self.assertEqual(res.value["count"], 0)
+        self.assertTrue(any("offline" in w.lower() or "no offline arxiv" in w.lower() for w in res.warnings))
+
+    def test_search_literature_both_offline_uses_zbmath_catalog(self):
+        res = search_literature("cook 1971", online=False, source="both")
+        self.assertTrue(res.ok)
+        self.assertGreater(res.value["count"], 0)
+        self.assertTrue(any("Cook" in str(m.get("authors")) for m in res.value["matches"]))
+        self.assertTrue(any("zbMATH" in (m.get("provenance") or "") for m in res.value["matches"]))
+
+    def test_search_literature_invalid_source(self):
+        res = search_literature("cook", online=False, source="nope")
+        self.assertFalse(res.ok)
+        self.assertIn("unsupported source", str(res.error))

@@ -10,10 +10,24 @@ Garantia máxima: ``exact-symbolic`` quando Z3 decide de forma decidida
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 from typing import Any
 
 from axiom.engines.base import EngineAnswer, EngineAdapter, EngineError, LocalGuarantee
+
+
+def _binary_hash(path: str | None) -> str | None:
+    if not path:
+        return None
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
 
 
 class Z3Engine(EngineAdapter):
@@ -31,6 +45,9 @@ class Z3Engine(EngineAdapter):
     @property
     def available(self) -> bool:
         return self._z3 is not None or self._binary is not None
+
+    def sandbox_hash(self) -> str | None:
+        return _binary_hash(self._binary)
 
     def _try_import_z3(self) -> Any:
         try:
@@ -75,7 +92,12 @@ class Z3Engine(EngineAdapter):
                     method="z3.sat_solve",
                     steps=[f"z3: {expression}", "-> sat"],
                     variables=[],
-                    raw={"model": str(model), "result": str(result)},
+                    raw={
+                        "model": str(model),
+                        "result": str(result),
+                        "host_binary": self._binary,
+                        "host_binary_hash": self.sandbox_hash(),
+                    },
                     max_guarantee=LocalGuarantee.EXACT_SYMBOLIC,
                 )
             if result == z3.unsat:
@@ -85,7 +107,11 @@ class Z3Engine(EngineAdapter):
                     method="z3.sat_solve",
                     steps=[f"z3: {expression}", "-> unsat"],
                     variables=[],
-                    raw={"result": str(result)},
+                    raw={
+                        "result": str(result),
+                        "host_binary": self._binary,
+                        "host_binary_hash": self.sandbox_hash(),
+                    },
                     max_guarantee=LocalGuarantee.EXACT_SYMBOLIC,
                 )
             return EngineAnswer(
@@ -94,7 +120,11 @@ class Z3Engine(EngineAdapter):
                 method="z3.sat_solve",
                 steps=[f"z3: {expression}", "-> unknown"],
                 variables=[],
-                raw={"result": str(result)},
+                raw={
+                    "result": str(result),
+                    "host_binary": self._binary,
+                    "host_binary_hash": self.sandbox_hash(),
+                },
                 max_guarantee=LocalGuarantee.UNVERIFIED,
             )
         except Exception as exc:
@@ -123,24 +153,19 @@ class Z3Engine(EngineAdapter):
             text=True,
             timeout=30,
         )
-        out = proc.stdout.strip()
+        out = proc.stdout.strip().lower()
+        decisive = out in {"sat", "unsat"}
         return EngineAnswer(
             value=out,
             value_str=out,
             method=f"z3 binary ({self._binary})",
             steps=[f"z3: {expression}", f"-> {out}"],
             variables=[],
-            raw={"result": out, "returncode": proc.returncode},
-            max_guarantee=LocalGuarantee.EXACT_SYMBOLIC if proc.returncode == 0 else LocalGuarantee.UNVERIFIED,
+            raw={
+                "result": out,
+                "returncode": proc.returncode,
+                "host_binary": self._binary,
+                "host_binary_hash": self.sandbox_hash(),
+            },
+            max_guarantee=LocalGuarantee.EXACT_SYMBOLIC if decisive else LocalGuarantee.UNVERIFIED,
         )
-
-    def sandbox_hash(self) -> str | None:
-        if self._binary:
-            import hashlib
-
-            try:
-                with open(self._binary, "rb") as f:
-                    return hashlib.sha256(f.read()).hexdigest()[:16]
-            except OSError:
-                return None
-        return None

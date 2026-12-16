@@ -1,11 +1,8 @@
-"""ResearchOrchestrator: coordena agentes autônomos em paralelo (P3-01).
+"""ResearchOrchestrator: coordena agentes autônomos (P3-01).
 
-Recebe um problema matemático, decompõe em subproblemas e dispara agentes
-(Discovery, Proof, Counterexample, Literature) em paralelo. Agrega resultados
-com weakest-link e encaminha para formalização no Lean.
-
-Todos os outputs de agente são tratados como não confiáveis até validação
-determinística pelo kernel + engines (fail-closed).
+Recebe um problema matemático, executa agentes especializados e agrega
+resultados com weakest-link. Todos os outputs de agente são tratados como
+não confiáveis até validação determinística pelo kernel + engines (fail-closed).
 """
 
 from __future__ import annotations
@@ -17,10 +14,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from axiom.investigation.dossier import InvestigationDossier
 from axiom.investigation.graph import KnowledgeGraph
-from axiom.investigation.session import ResearchSession
 from axiom.kernel.types import Guarantee
+
 
 
 def _utc_now() -> str:
@@ -38,13 +34,31 @@ class ResearchOrchestrator:
         self,
         root: str | Path = ".axiom/orchestrator",
         kg: KnowledgeGraph | None = None,
+        axiom: Any | None = None,
     ) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.kg = kg or KnowledgeGraph(str(self.root / "knowledge.db"))
+        self.axiom = axiom
+        self._agents = self._build_agents()
 
     def close(self) -> None:
         self.kg.close()
+
+    def _build_agents(self) -> dict[str, Any]:
+        # Local imports avoid import cycles.
+        from axiom.agents.counterexample import CounterexampleAgent
+        from axiom.agents.discovery import DiscoveryAgent
+        from axiom.agents.literature import LiteratureAgent
+        from axiom.agents.proof import ProofAgent
+
+        investigations_root = str(self.root / "investigations")
+        return {
+            "discovery": DiscoveryAgent(axiom=self.axiom),
+            "proof": ProofAgent(axiom=self.axiom, root=investigations_root),
+            "counterexample": CounterexampleAgent(axiom=self.axiom, root=investigations_root),
+            "literature": LiteratureAgent(axiom=self.axiom),
+        }
 
     def orchestrate(
         self,
@@ -70,7 +84,7 @@ class ResearchOrchestrator:
         results: dict[str, Any] = {}
         errors: dict[str, str] = {}
 
-        # Cada agente produz um resultado heurístico (não confiável ainda)
+        # Each agent output is untrusted until validated by kernel/engines.
         for agent_name in agents:
             try:
                 result = self._run_agent(agent_name, problem, run_dir)
@@ -81,6 +95,7 @@ class ResearchOrchestrator:
                     "status": "error",
                     "error": str(exc),
                     "guarantee": "unverified",
+                    "epistemic_state": "inconclusive",
                 }
 
         # Weakest-link da cadeia
@@ -90,28 +105,32 @@ class ResearchOrchestrator:
             if isinstance(r, dict) and "guarantee" in r
         ]
 
-        from axiom.kernel.types import Guarantee as G
-
-        weakest = G.UNVERIFIED
+        weakest = Guarantee.UNVERIFIED
         for g_str in guarantees:
             try:
-                g = G(g_str)
+                g = Guarantee(g_str)
             except ValueError:
-                g = G.UNVERIFIED
+                g = Guarantee.UNVERIFIED
             weakest = weakest.weakest(g)
 
-        # Registra no Knowledge Graph se houver resultado de prova
-        if "proof" in results and isinstance(results["proof"], dict):
-            stmt_hash = hashlib.sha256(problem.encode("utf-8")).hexdigest()[:16]
-            lemma_id = f"lemma-{stmt_hash}"
-            self.kg.upsert_lemma(
-                lemma_id=lemma_id,
-                statement=problem,
-                status="open",
-                guarantee=weakest.value,
-                epistemic_state="inconclusive",
-                depends_on=[],
-            )
+        # Record a claim node in Knowledge Graph (fail-closed status).
+        stmt_hash = hashlib.sha256(problem.encode("utf-8")).hexdigest()[:16]
+        lemma_id = f"claim-{stmt_hash}"
+        proof = results.get("proof") if isinstance(results.get("proof"), dict) else {}
+        cex = results.get("counterexample") if isinstance(results.get("counterexample"), dict) else {}
+        status = "open"
+        if cex.get("counterexamples_found"):
+            status = "refuted"
+        elif proof.get("status") == "completed":
+            status = "candidate"
+        self.kg.upsert_lemma(
+            lemma_id=lemma_id,
+            statement=problem,
+            status=status,
+            guarantee=weakest.value,
+            epistemic_state="inconclusive",
+            depends_on=[],
+        )
 
         run_record = {
             "run_id": rid,
@@ -132,88 +151,25 @@ class ResearchOrchestrator:
 
         return run_record
 
-    def _run_agent(
-        self,
-        agent_name: str,
-        problem: str,
-        run_dir: Path,
-    ) -> dict[str, Any]:
-        """Executa um agente específico e retorna seu resultado (heurístico)."""
+    def _run_agent(self, agent_name: str, problem: str, run_dir: Path) -> dict[str, Any]:
+        """Executa um agente específico e persiste seu resultado."""
+        agent = self._agents.get(agent_name)
+        if agent is None:
+            raise ValueError(f"Agente desconhecido: {agent_name}")
+
         if agent_name == "discovery":
-            return self._agent_discovery(problem, run_dir)
-        if agent_name == "proof":
-            return self._agent_proof(problem, run_dir)
-        if agent_name == "counterexample":
-            return self._agent_counterexample(problem, run_dir)
-        if agent_name == "literature":
-            return self._agent_literature(problem, run_dir)
-        raise ValueError(f"Agente desconhecido: {agent_name}")
+            result = agent.generate_hypothesis("general", problem)
+        elif agent_name == "proof":
+            result = agent.decompose(problem, investigation_id=f"proof-{_run_id()}")
+        elif agent_name == "counterexample":
+            result = agent.search(problem, investigation_id=f"ce-{_run_id()}")
+        elif agent_name == "literature":
+            result = agent.search(problem, source="both", online=False)
+        else:
+            raise ValueError(f"Agente desconhecido: {agent_name}")
 
-    def _agent_discovery(self, problem: str, run_dir: Path) -> dict[str, Any]:
-        """Discovery Agent: gera hipóteses plausíveis (sempre heuristic)."""
-        hypothesis = {
-            "type": "hypothesis",
-            "statement": f"Hipótese gerada automaticamente para: {problem[:100]}",
-            "confidence": 0.5,
-            "method": "pattern-based",
-        }
-        result = {
-            "agent": "discovery",
-            "status": "completed",
-            "guarantee": "heuristic",
-            "hypothesis": hypothesis,
-            "note": "Resultado heurístico — requer validação determinística",
-        }
-        (run_dir / "discovery.json").write_text(
-            json.dumps(result, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return result
-
-    def _agent_proof(self, problem: str, run_dir: Path) -> dict[str, Any]:
-        """Proof Agent: tenta decompor o problema em lemas (heurístico)."""
-        result = {
-            "agent": "proof",
-            "status": "completed",
-            "guarantee": "heuristic",
-            "suggested_lemmas": [
-                f"Lema 1: caso base para {problem[:50]}",
-                f"Lema 2: passo indutivo para {problem[:50]}",
-            ],
-            "note": "Sugestões heurísticas — requer prova formal no Lean",
-        }
-        (run_dir / "proof.json").write_text(
-            json.dumps(result, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return result
-
-    def _agent_counterexample(self, problem: str, run_dir: Path) -> dict[str, Any]:
-        """Counterexample Agent: busca ativa de refutações (heurístico)."""
-        result = {
-            "agent": "counterexample",
-            "status": "completed",
-            "guarantee": "heuristic",
-            "counterexamples_found": [],
-            "note": "Nenhum contraexemplo encontrado (não é uma prova de correção)",
-        }
-        (run_dir / "counterexample.json").write_text(
-            json.dumps(result, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        return result
-
-    def _agent_literature(self, problem: str, run_dir: Path) -> dict[str, Any]:
-        """Literature Agent: busca artigos e teoremas relacionados (heurístico)."""
-        result = {
-            "agent": "literature",
-            "status": "completed",
-            "guarantee": "catalog-lookup",
-            "references": [],
-            "note": "Busca de literatura — não verifica correção matemática",
-        }
-        (run_dir / "literature.json").write_text(
-            json.dumps(result, indent=2, ensure_ascii=False),
+        (run_dir / f"{agent_name}.json").write_text(
+            json.dumps(result, indent=2, ensure_ascii=False, default=str),
             encoding="utf-8",
         )
         return result

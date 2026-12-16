@@ -43,13 +43,16 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from typing import Any
 
 from axiom.contract import Evidence, Guarantee, MathResult, Verification, error_result
 
 ZBMATH_API_BASE = "https://api.zbmath.org/v1"
+ARXIV_API_BASE = "https://export.arxiv.org/api/query"
 USER_AGENT = "axiom-agent/0.3.0 (+https://github.com/chronokairo/axiom)"
 ENGINE_VERSION = "zbmath-open-rest-v1"
+ARXIV_ENGINE_VERSION = "arxiv-atom-v1"
 
 # Minimum normalized-title similarity for a free-text citation to resolve.
 TITLE_MATCH_THRESHOLD = 0.88
@@ -265,6 +268,10 @@ class ZbmathUnavailable(Exception):
     """Raised when the live API cannot be reached; the reason is surfaced to the user."""
 
 
+class ArxivUnavailable(Exception):
+    """Raised when the arXiv API cannot be reached."""
+
+
 def _ssl_context() -> ssl.SSLContext:
     """TLS context honoring AXIOM_CA_BUNDLE; verification is disabled only by explicit opt-in."""
     if os.environ.get("AXIOM_ZBMATH_INSECURE_TLS") == "1":
@@ -329,6 +336,100 @@ def _record_from_api(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+
+def _fetch_arxiv_atom(params: dict[str, Any], timeout: int) -> str:
+    qs = urllib.parse.urlencode({k: str(v) for k, v in params.items() if v is not None})
+    url = f"{ARXIV_API_BASE}?{qs}"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/atom+xml"})
+    try:
+        with urllib.request.urlopen(req, context=_ssl_context(), timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise ArxivUnavailable(f"HTTP {exc.code} from arXiv API") from exc
+    except ssl.SSLError as exc:
+        raise ArxivUnavailable(
+            f"TLS verification failed ({exc}); set AXIOM_CA_BUNDLE to your CA bundle "
+            "or AXIOM_ZBMATH_INSECURE_TLS=1 to opt out"
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise ArxivUnavailable(f"network error: {exc.reason}") from exc
+    except (TimeoutError, OSError, ValueError) as exc:
+        raise ArxivUnavailable(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _parse_arxiv_atom(xml_text: str) -> list[dict[str, Any]]:
+    """Parse arXiv Atom feed into catalog records (offline-testable)."""
+    ns = {
+        "atom": "http://www.w3.org/2005/Atom",
+        "arxiv": "http://arxiv.org/schemas/atom",
+    }
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in root.findall("atom:entry", ns):
+        id_text = (entry.findtext("atom:id", default="", namespaces=ns) or "").strip()
+        title = " ".join((entry.findtext("atom:title", default="", namespaces=ns) or "").split())
+        summary = " ".join((entry.findtext("atom:summary", default="", namespaces=ns) or "").split())
+        authors = []
+        for a in entry.findall("atom:author", ns):
+            name = (a.findtext("atom:name", default="", namespaces=ns) or "").strip()
+            if name:
+                authors.append(name)
+        published = (entry.findtext("atom:published", default="", namespaces=ns) or "").strip()
+        year = int(published[:4]) if len(published) >= 4 and published[:4].isdigit() else None
+        doi = (entry.findtext("arxiv:doi", default="", namespaces=ns) or "").strip() or None
+        arxiv_id = None
+        m = re.search(r"/abs/([^/]+)$", id_text)
+        if m:
+            arxiv_id = _norm_arxiv(m.group(1))
+        pdf_url = None
+        for link in entry.findall("atom:link", ns):
+            if (link.attrib.get("title") == "pdf" or link.attrib.get("type") == "application/pdf") and link.attrib.get("href"):
+                pdf_url = link.attrib.get("href")
+                break
+        categories = [c.attrib.get("term") for c in entry.findall("atom:category", ns) if c.attrib.get("term")]
+        primary = entry.find("arxiv:primary_category", ns)
+        if primary is not None and primary.attrib.get("term"):
+            primary_cat = primary.attrib.get("term")
+            if primary_cat not in categories:
+                categories.insert(0, primary_cat)
+        out.append({
+            "zbmath_id": None,
+            "zbl": None,
+            "title": title or "Untitled",
+            "authors": authors,
+            "year": year,
+            "msc": [],
+            "doi": doi,
+            "arxiv": arxiv_id,
+            "venue": "arXiv preprint",
+            "url": id_text or (f"https://arxiv.org/abs/{arxiv_id}" if arxiv_id else None),
+            "pdf_url": pdf_url,
+            "categories": categories,
+            "summary": summary[:500] if summary else "",
+            "provenance": "arXiv API (live Atom)",
+        })
+    return out
+
+
+def _arxiv_search(query: str, max_results: int, *, online: bool, timeout: int) -> tuple[list[dict[str, Any]], list[str], str]:
+    warnings: list[str] = []
+    if not online:
+        warnings.append("arXiv search requested while online=False; no offline arXiv catalog available")
+        return [], warnings, "arXiv API unavailable (offline mode)"
+    try:
+        xml_text = _fetch_arxiv_atom({
+            "search_query": f"all:{query}",
+            "start": 0,
+            "max_results": max_results,
+        }, timeout)
+        return _parse_arxiv_atom(xml_text)[:max_results], warnings, "arXiv API Atom query (all:...)"
+    except ArxivUnavailable as exc:
+        warnings.append(f"arXiv unavailable ({exc})")
+        return [], warnings, "arXiv API unavailable"
+
 def _offline_search(query: str, max_results: int) -> list[dict[str, Any]]:
     ids = extract_identifiers(query)
     hits: list[tuple[float, dict[str, Any]]] = []
@@ -382,32 +483,75 @@ _CATALOG_LIMITATION = (
 # Public API
 # ---------------------------------------------------------------------------
 
-def search_literature(query: str, *, max_results: int = 8, online: bool = True, timeout: int = 10) -> MathResult:
-    """Search mathematical literature via zbMATH Open (offline catalog fallback)."""
+def _dedupe_literature(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for r in records:
+        doi = _norm_doi(r.get("doi"))
+        arx = _norm_arxiv(r.get("arxiv"))
+        key = f"doi:{doi}" if doi else (f"arxiv:{arx}" if arx else f"title:{_norm_text(str(r.get('title','')))}|year:{r.get('year')}")
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(r)
+    return out
+
+
+def search_literature(
+    query: str,
+    *,
+    max_results: int = 8,
+    online: bool = True,
+    timeout: int = 10,
+    source: str = "zbmath",
+) -> MathResult:
+    """Search mathematical literature via zbMATH and/or arXiv (fail-closed)."""
     q = query.strip()
     if not q:
         return error_result("search_literature", query, "query must not be empty", engine="zbmath-open")
+    src = (source or "zbmath").strip().lower()
+    if src not in {"zbmath", "arxiv", "both"}:
+        return error_result("search_literature", q, f"unsupported source {source!r}; use zbmath|arxiv|both", engine="axiom-literature")
+
     warnings: list[str] = []
     matches: list[dict[str, Any]] = []
-    method = "zbMATH Open REST API GET /document/_search"
-    if online:
-        try:
-            matches = [_record_from_api(it) for it in _fetch(
-                "document/_search", {"search_string": q, "results_per_page": max_results}, timeout)][:max_results]
-        except ZbmathUnavailable as exc:
-            warnings.append(f"zbMATH Open unavailable ({exc}); using offline catalog")
-            online = False
-    if not online:
-        matches = _offline_search(q, max_results)
-        method = "AXIOM offline zbMATH catalog (verified subset)"
-    lines = [f"{len(matches)} record(s):"] if matches else [f"No records matched {q!r}."]
+    methods: list[str] = []
+
+    if src in {"zbmath", "both"}:
+        zb_matches: list[dict[str, Any]] = []
+        zb_method = "zbMATH Open REST API GET /document/_search"
+        zb_online = online
+        if zb_online:
+            try:
+                zb_matches = [_record_from_api(it) for it in _fetch(
+                    "document/_search", {"search_string": q, "results_per_page": max_results}, timeout)][:max_results]
+            except ZbmathUnavailable as exc:
+                warnings.append(f"zbMATH Open unavailable ({exc}); using offline catalog")
+                zb_online = False
+        if not zb_online:
+            zb_matches = _offline_search(q, max_results)
+            zb_method = "AXIOM offline zbMATH catalog (verified subset)"
+        matches.extend(zb_matches)
+        methods.append(zb_method)
+
+    if src in {"arxiv", "both"}:
+        arx_matches, arx_warnings, arx_method = _arxiv_search(q, max_results, online=online, timeout=timeout)
+        warnings.extend(arx_warnings)
+        matches.extend(arx_matches)
+        methods.append(arx_method)
+
+    matches = _dedupe_literature(matches)[:max_results]
+    engine = "arxiv" if src == "arxiv" else ("zbmath-open" if src == "zbmath" else "zbmath+arxiv")
+    method = " + ".join(methods) if methods else "no-source"
+    lines = [f"{len(matches)} record(s) [source={src}]:"] if matches else [f"No records matched {q!r} [source={src}]."]
     for i, m in enumerate(matches, 1):
-        au = ", ".join(m["authors"][:3]) + (" et al." if len(m["authors"]) > 3 else "")
+        au = ", ".join(m.get("authors", [])[:3]) + (" et al." if len(m.get("authors", [])) > 3 else "")
         ref = f"Zbl {m['zbl']}" if m.get("zbl") else (f"arXiv:{m['arxiv']}" if m.get("arxiv") else "")
-        lines.append(f"  {i}. {au} ({m.get('year')}). {m['title']}. {ref} {m.get('url') or ''}".rstrip())
+        prov = m.get("provenance") or "unknown"
+        lines.append(f"  {i}. {au} ({m.get('year')}). {m.get('title')}. {ref} [{prov}] {m.get('url') or ''}".rstrip())
     return _catalog_result(
-        "search_literature", q, matches, engine="zbmath-open", method=method, summary="\n".join(lines),
-        reproducible=f'axiom literature "{q}"', warnings=warnings, limitations=[_CATALOG_LIMITATION],
+        "search_literature", q, matches, engine=engine, method=method, summary="\n".join(lines),
+        reproducible=f'axiom literature "{q}" --source {src}', warnings=warnings, limitations=[_CATALOG_LIMITATION],
     )
 
 

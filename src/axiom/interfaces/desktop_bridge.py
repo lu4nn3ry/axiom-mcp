@@ -90,9 +90,10 @@ class DesktopBridge:
         from axiom.registry import EngineRegistry
 
         registry = EngineRegistry()
-        return {
-            "engines": [e.info for e in registry.list_engines()],
-        }
+        engines = []
+        for e in registry.list_engines():
+            engines.append(e if isinstance(e, dict) else getattr(e, "info", e))
+        return {"engines": engines}
 
     def _ledger_query(self, params: dict[str, Any]) -> dict[str, Any]:
         """Consulta o Proof Ledger."""

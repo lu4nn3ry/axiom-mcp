@@ -8,11 +8,26 @@ are validated as mathematical ASTs before constructing the subprocess command.
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 import sympy as sp
 
 from axiom.engines.base import Answer, Engine, EngineError
+
+
+def _binary_hash(path: str | None) -> str | None:
+    """Return SHA-256 of a host binary for provenance, or None if unavailable."""
+    if not path:
+        return None
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
 
 
 class SageEngine(Engine):
@@ -28,6 +43,9 @@ class SageEngine(Engine):
     @property
     def available(self) -> bool:
         return self.binary is not None
+
+    def sandbox_hash(self) -> str | None:
+        return _binary_hash(self.binary)
 
     def _run_sage(self, expr: sp.Expr, op: str) -> Answer:
         if not self.binary:
@@ -56,7 +74,11 @@ class SageEngine(Engine):
             method=f"SageMath {op} via sage -c",
             steps=[f"sage: {code}", f"-> {out}"],
             variables=free,
-            raw={"object": expr},
+            raw={
+                "object": expr,
+                "host_binary": self.binary,
+                "host_binary_hash": self.sandbox_hash(),
+            },
         )
 
     def evaluate(self, expr: sp.Expr) -> Answer:
@@ -99,6 +121,9 @@ class JuliaEngine(Engine):
     def available(self) -> bool:
         return self.binary is not None
 
+    def sandbox_hash(self) -> str | None:
+        return _binary_hash(self.binary)
+
     def evaluate(self, expr: sp.Expr) -> Answer:
         if not self.binary:
             raise EngineError(
@@ -126,5 +151,9 @@ class JuliaEngine(Engine):
             method="Julia numeric evaluation (julia -e)",
             steps=[f"julia: {julia_expr}", f"-> {out}"],
             limitations=["IEEE-754 Float64 evaluation in Julia"],
-            raw={"object": sp.sympify(out)},
+            raw={
+                "object": sp.sympify(out),
+                "host_binary": self.binary,
+                "host_binary_hash": self.sandbox_hash(),
+            },
         )

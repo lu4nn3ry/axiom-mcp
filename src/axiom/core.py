@@ -92,6 +92,9 @@ def _wrap_answer(
     verification: Verification | None = None,
     reproducible_with: str | None = None,
 ) -> MathResult:
+    raw = answer.raw if isinstance(getattr(answer, "raw", None), dict) else {}
+    host_hash = raw.get("host_binary_hash") or (engine.sandbox_hash() if hasattr(engine, "sandbox_hash") else None)
+    host_binary = raw.get("host_binary")
     evidence = Evidence(
         engine=engine.name,
         engine_version=engine.version,
@@ -99,6 +102,7 @@ def _wrap_answer(
         steps=list(answer.steps),
         limitations=list(answer.limitations),
         reproducible_with=reproducible_with,
+        raw={k: v for k, v in {"host_binary": host_binary, "host_binary_hash": host_hash} .items() if v is not None},
     )
     return MathResult(
         kind=kind,
@@ -2834,9 +2838,10 @@ class Axiom:
         max_results: int = 8,
         online: bool = True,
         timeout: int = 10,
+        source: str = "zbmath",
     ) -> MathResult:
-        """Search peer-reviewed mathematical literature and reviews via zbMATH Open (arXiv:2106.04664)."""
-        return search_literature(query, max_results=max_results, online=online, timeout=timeout)
+        """Search peer-reviewed mathematical literature and reviews via zbMATH Open / arXiv."""
+        return search_literature(query, max_results=max_results, online=online, timeout=timeout, source=source)
 
     def lookup_msc(
         self,
@@ -2859,6 +2864,45 @@ class Axiom:
     ) -> MathResult:
         """Search mathematical research software tracked via swMATH and zbMATH Open."""
         return search_software(query, max_results=max_results, online=online, timeout=timeout)
+
+    def sat_solve(
+        self,
+        expression: str,
+        *,
+        mode: str = "sat_solve",
+    ) -> MathResult:
+        """Check satisfiability/logical validity via Z3 (fail-closed)."""
+        op = mode if mode in {"sat_solve", "smt_check", "logic_verify"} else "sat_solve"
+        try:
+            eng = self.registry.select(op, preferred="z3")
+            fn = eng.require(op)
+            ans = fn(expression)
+        except EngineError as exc:
+            return error_result("sat_solve", expression, str(exc), engine="z3")
+
+        value = str(ans.value_str or ans.value).strip().lower()
+        decisive = value in {"sat", "unsat"}
+        guarantee = Guarantee.EXACT_SYMBOLIC if decisive else Guarantee.UNVERIFIED
+        ver = Verification(
+            kind="z3-sat",
+            passed=decisive,
+            detail=(
+                f"Z3 returned '{value}' (decisive)"
+                if decisive
+                else f"Z3 returned '{value}' (not decisive; fail-closed)"
+            ),
+            checks=1,
+            data={"result": value, "mode": op},
+        )
+        return _wrap_answer(
+            kind="sat_solve",
+            expression=expression,
+            engine=eng,
+            answer=ans,
+            guarantee=guarantee,
+            verification=ver,
+            reproducible_with=f'axiom sat-solve "{expression}" --mode {op}',
+        )
 
     def verify_citation(
         self,
@@ -3155,6 +3199,161 @@ class Axiom:
         from axiom.investigation import export_investigation as _impl
 
         return _impl(self, investigation_id, root=root)
+
+    def orchestrate(
+        self,
+        problem: str,
+        *,
+        agents: list[str] | None = None,
+        root: str = ".axiom/orchestrator",
+        run_id: str | None = None,
+    ) -> MathResult:
+        """Run multi-agent research orchestration (fail-closed, heuristic aggregation)."""
+        if not problem or not str(problem).strip():
+            return error_result("orchestrate", str(problem), "problem must not be empty")
+        from axiom.agents.orchestrator import ResearchOrchestrator
+
+        orch = ResearchOrchestrator(root=root, axiom=self)
+        try:
+            run = orch.orchestrate(problem=str(problem), agents=agents, run_id=run_id)
+        finally:
+            orch.close()
+
+        weakest = str(run.get("weakest_link", "unverified"))
+        try:
+            guarantee = Guarantee(weakest)
+        except Exception:
+            guarantee = Guarantee.UNVERIFIED
+        # Orchestration never produces a proof by itself.
+        if guarantee == Guarantee.FORMAL_PROOF:
+            guarantee = Guarantee.UNVERIFIED
+        return MathResult(
+            kind="orchestrate",
+            input=str(problem),
+            ok=True,
+            value=run,
+            value_str=f"orchestration run {run.get('run_id')} weakest_link={guarantee.value}",
+            guarantee=guarantee,
+            evidence=Evidence(
+                engine="axiom-orchestrator",
+                engine_version="0.4.0",
+                method="multi-agent orchestration (discovery/proof/counterexample/literature) with weakest-link aggregation",
+                steps=[
+                    f"agents={run.get('agents', [])}",
+                    f"weakest_link={guarantee.value}",
+                    "agent outputs are untrusted until deterministic kernel/engine validation",
+                ],
+                limitations=[
+                    "Orchestration output is not a mathematical proof.",
+                    "Any formal-proof claim requires Lean/kernel verification recorded separately.",
+                ],
+                reproducible_with=f'axiom orchestrate "{str(problem)[:120]}"',
+            ),
+            verification=None,
+            warnings=["Heuristic orchestration only; fail-closed (no proof promotion)."],
+        )
+
+    def ledger_query(
+        self,
+        *,
+        statement: str | None = None,
+        guarantee: str | None = None,
+        limit: int = 50,
+        db_path: str = ".axiom/knowledge.db",
+    ) -> MathResult:
+        """Query the append-only proof ledger (read-only)."""
+        from axiom.kernel.ledger import ProofLedger
+        limit = max(1, min(int(limit), 200))
+        ledger = ProofLedger(db_path=db_path)
+        try:
+            if statement:
+                entries = ledger.query_by_statement(statement)[:limit]
+                mode = "statement"
+                query = statement
+            elif guarantee:
+                try:
+                    g = Guarantee(str(guarantee))
+                except Exception:
+                    return error_result("ledger_query", str(guarantee), f"unknown guarantee: {guarantee}")
+                entries = ledger.query_by_guarantee(g)[:limit]
+                mode = "guarantee"
+                query = g.value
+            else:
+                bundle = ledger.export_bundle()
+                entries = list(bundle.get("entries", []))[-limit:]
+                mode = "recent"
+                query = "*"
+        finally:
+            ledger.close()
+        return MathResult(
+            kind="ledger_query",
+            input=query,
+            ok=True,
+            value={"mode": mode, "query": query, "count": len(entries), "entries": entries},
+            value_str=f"{len(entries)} ledger entrie(s) ({mode})",
+            guarantee=Guarantee.CATALOG_LOOKUP if entries else Guarantee.UNVERIFIED,
+            evidence=Evidence(
+                engine="axiom-proof-ledger",
+                engine_version="0.4.0",
+                method="SQLite append-only ledger query",
+                steps=[f"mode={mode}", f"count={len(entries)}"],
+                limitations=["Ledger entries are records of prior validations; this query does not revalidate them."],
+                reproducible_with="axiom ledger-query",
+            ),
+            verification=None,
+        )
+
+    def knowledge_query(
+        self,
+        *,
+        lemma_id: str | None = None,
+        statement: str | None = None,
+        guarantee: str | None = None,
+        detect_cycles: bool = False,
+        db_path: str = ".axiom/knowledge.db",
+    ) -> MathResult:
+        """Query the global knowledge graph (read-only)."""
+        from axiom.investigation.graph import KnowledgeGraph
+        kg = KnowledgeGraph(db_path=db_path)
+        try:
+            if detect_cycles:
+                cycles = kg.detect_cycles()
+                value = {"mode": "detect_cycles", "cycles": cycles, "count": len(cycles)}
+                query = "detect_cycles"
+            elif lemma_id:
+                lemma = kg.get_lemma(lemma_id)
+                dependents = kg.get_dependents(lemma_id) if lemma else []
+                value = {"mode": "lemma_id", "lemma": lemma, "dependents": dependents}
+                query = lemma_id
+            elif statement:
+                matches = kg.query_by_statement(statement)
+                value = {"mode": "statement", "matches": matches, "count": len(matches)}
+                query = statement
+            elif guarantee:
+                matches = kg.query_by_guarantee(str(guarantee))
+                value = {"mode": "guarantee", "matches": matches, "count": len(matches)}
+                query = str(guarantee)
+            else:
+                return error_result("knowledge_query", "", "provide lemma_id, statement, guarantee, or detect_cycles=true")
+        finally:
+            kg.close()
+        return MathResult(
+            kind="knowledge_query",
+            input=query,
+            ok=True,
+            value=value,
+            value_str=json.dumps({"mode": value.get("mode"), "count": value.get("count")}, ensure_ascii=False),
+            guarantee=Guarantee.CATALOG_LOOKUP,
+            evidence=Evidence(
+                engine="axiom-knowledge-graph",
+                engine_version="0.4.0",
+                method="SQLite knowledge graph query",
+                steps=[f"mode={value.get('mode')}"],
+                limitations=["Knowledge graph records are metadata; this query does not prove statements."],
+                reproducible_with="axiom knowledge-query",
+            ),
+            verification=None,
+        )
 
 
 def _render_svg_plot(

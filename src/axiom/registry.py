@@ -14,6 +14,7 @@ from axiom.engines.external_engines import JuliaEngine, SageEngine
 from axiom.engines.lean_engine import LeanEngine
 from axiom.engines.numeric_engine import NumericEngine
 from axiom.engines.sympy_engine import SymPyEngine
+from axiom.engines.z3_engine import Z3Engine
 
 
 class EngineRegistry:
@@ -33,6 +34,7 @@ class EngineRegistry:
             self.register(LeanEngine(lean_binary=lean_binary))
             self.register(SageEngine())
             self.register(JuliaEngine())
+            self.register(Z3Engine())
 
     def register(self, engine: Engine, *, default: bool = False) -> None:
         """Register an engine instance."""

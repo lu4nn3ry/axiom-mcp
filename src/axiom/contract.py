@@ -184,6 +184,7 @@ class Evidence:
     steps: list[str] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
     reproducible_with: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

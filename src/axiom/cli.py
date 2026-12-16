@@ -347,6 +347,20 @@ def build_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
     p_sml.add_argument("--online", action="store_true", help="Also query the live Loogle Mathlib4 API.")
     p_sml.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
+    # sat-solve (Z3)
+    p_sat = sub.add_parser(
+        "sat-solve",
+        help="Check SAT/SMT satisfiability using Z3 (fail-closed on unknown/unavailable).",
+    )
+    p_sat.add_argument("expression", help="SMT-LIB formula or logical expression.")
+    p_sat.add_argument(
+        "--mode",
+        default="sat_solve",
+        choices=["sat_solve", "smt_check", "logic_verify"],
+        help="Z3 operation mode.",
+    )
+    p_sat.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+
     # literature / zbmath (arXiv:2106.04664)
     p_lit = sub.add_parser(
         "literature",
@@ -355,7 +369,8 @@ def build_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
     )
     p_lit.add_argument("query", help="Search query (e.g. 'riemann hypothesis', 'fermat little theorem').")
     p_lit.add_argument("-n", "--max-results", type=int, default=8, help="Max results (default: 8).")
-    p_lit.add_argument("--offline", action="store_true", help="Force offline curated catalog search only.")
+    p_lit.add_argument("--source", choices=["zbmath", "arxiv", "both"], default="zbmath", help="Literature source backend.")
+    p_lit.add_argument("--offline", action="store_true", help="Force offline/fail-closed mode (no live API calls).")
     p_lit.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
     # msc (Mathematics Subject Classification)
@@ -510,6 +525,9 @@ def build_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
 
     # mcp
     sub.add_parser("mcp", help="Start the AXIOM MCP server over stdio.")
+
+    # desktop-bridge (Tauri sidecar JSON-RPC)
+    sub.add_parser("desktop-bridge", help="Start AXIOM desktop JSON-RPC bridge over stdio.")
 
     seen: set[int] = set()
     for sp_item in sub.choices.values():
@@ -719,8 +737,15 @@ def execute_cli_args(ax: Axiom, args: argparse.Namespace) -> MathResult:
         return ax.tensor(args.metric, coordinates=args.coords, operation=args.op)
     elif cmd in ("search-mathlib", "mathlib"):
         return ax.search_mathlib(args.query, max_results=args.max_results, online=args.online)
+    elif cmd == "sat-solve":
+        return ax.sat_solve(args.expression, mode=getattr(args, "mode", "sat_solve"))
     elif cmd in ("literature", "zbmath", "lit"):
-        return ax.search_literature(args.query, max_results=args.max_results, online=not getattr(args, "offline", False))
+        return ax.search_literature(
+            args.query,
+            max_results=args.max_results,
+            online=not getattr(args, "offline", False),
+            source=getattr(args, "source", "zbmath"),
+        )
     elif cmd == "msc":
         return ax.lookup_msc(args.code_or_query, max_results=args.max_results, online=not getattr(args, "offline", False))
     elif cmd in ("software", "swmath"):
@@ -780,6 +805,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "mcp":
         return run_stdio_server()
+
+    if args.command == "desktop-bridge":
+        from axiom.interfaces.desktop_bridge import DesktopBridge
+
+        DesktopBridge().run_stdio()
+        return 0
 
     ax = Axiom()
 

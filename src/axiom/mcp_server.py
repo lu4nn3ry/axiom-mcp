@@ -327,6 +327,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "description": "Mapping of variable names to values/expressions.",
                 },
                 "assumptions": _ASSUMPTIONS_PROPERTY,
+                "engine": {"type": "string", "description": "Optional engine name (sympy, numeric, sagemath, julia)."},
             },
             "required": ["expression"],
         },
@@ -880,11 +881,55 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "math_orchestrate",
+        "description": (
+            "Run a fail-closed multi-agent research orchestration (discovery/proof/counterexample/literature). "
+            "Outputs are heuristic/catalog metadata and are never promoted to proof."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "problem": {"type": "string", "description": "Mathematical problem/claim to investigate."},
+                "agents": {"type": "array", "items": {"type": "string"}, "description": "Optional agent list."},
+                "root": {"type": "string", "default": ".axiom/orchestrator", "description": "Orchestrator workspace root."},
+                "run_id": {"type": "string", "description": "Optional explicit run id."},
+            },
+            "required": ["problem"],
+        },
+    },
+    {
+        "name": "math_ledger_query",
+        "description": "Query the append-only proof ledger (read-only; does not revalidate entries).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "statement": {"type": "string", "description": "Filter by statement."},
+                "guarantee": {"type": "string", "description": "Filter by guarantee value."},
+                "limit": {"type": "integer", "default": 50, "description": "Max entries (capped)."},
+                "db_path": {"type": "string", "default": ".axiom/knowledge.db"},
+            },
+        },
+    },
+    {
+        "name": "math_knowledge_query",
+        "description": "Query the global knowledge graph (read-only; metadata, not proof).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "lemma_id": {"type": "string"},
+                "statement": {"type": "string"},
+                "guarantee": {"type": "string"},
+                "detect_cycles": {"type": "boolean", "default": False},
+                "db_path": {"type": "string", "default": ".axiom/knowledge.db"},
+            },
+        },
+    },
+    {
         "name": "math_search_literature",
         "description": (
-            "Search peer-reviewed mathematical literature, reviews, author profiles, "
-            "MSC 2020 classifications, research software (swMATH), or verify citations "
-            "via zbMATH Open (arXiv:2106.04664)."
+            "Search mathematical literature/reviews via zbMATH Open and/or arXiv, "
+            "lookup MSC 2020 classifications, search swMATH software, or verify citations. "
+            "Catalog lookup only (not a mathematical proof)."
         ),
         "inputSchema": {
             "type": "object",
@@ -897,12 +942,13 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": ["search", "classification", "software", "verify_citation"],
                     "default": "search",
-                    "description": (
-                        "Query mode: 'search' (default, document/review search), "
-                        "'classification' (MSC 2020 taxonomy lookup), "
-                        "'software' (swMATH research software database), "
-                        "or 'verify_citation' (anti-hallucination reference verification)."
-                    ),
+                    "description": "search/classification/software/verify_citation.",
+                },
+                "source": {
+                    "type": "string",
+                    "enum": ["zbmath", "arxiv", "both"],
+                    "default": "zbmath",
+                    "description": "Literature source for mode=search (zbmath, arxiv, or both).",
                 },
                 "max_results": {
                     "type": "integer",
@@ -912,7 +958,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "online": {
                     "type": "boolean",
                     "default": True,
-                    "description": "Query the live zbMATH Open REST API (falls back to offline catalog if False or network unavailable).",
+                    "description": "Query live APIs when True; otherwise use offline catalog/fail-closed fallback.",
                 },
             },
             "required": ["query"],
@@ -1056,6 +1102,7 @@ def dispatch_tool(
             precision=precision,
             substitutions=args.get("substitutions"),
             assumptions=args.get("assumptions"),
+            engine=args.get("engine"),
         )
 
     if name == "math_plot":
@@ -1291,6 +1338,37 @@ def dispatch_tool(
             online=bool(args.get("online", False)),
         )
 
+    if name == "math_orchestrate":
+        problem = args.get("problem")
+        if not problem:
+            return error_result("math_orchestrate", "", "math_orchestrate requires 'problem'")
+        agents = args.get("agents")
+        if agents is not None and not isinstance(agents, list):
+            return error_result("math_orchestrate", str(problem), "agents must be a list of strings")
+        root = str(args.get("root", ".axiom/orchestrator"))
+        run_id = args.get("run_id")
+        return ax.orchestrate(str(problem), agents=agents, root=root, run_id=run_id)
+
+    if name == "math_ledger_query":
+        limit, err = _capped_int_arg(args, "limit", 50, MAX_SEARCH_RESULTS)
+        if err:
+            return error_result("math_ledger_query", "", err)
+        return ax.ledger_query(
+            statement=args.get("statement"),
+            guarantee=args.get("guarantee"),
+            limit=limit,
+            db_path=str(args.get("db_path", ".axiom/knowledge.db")),
+        )
+
+    if name == "math_knowledge_query":
+        return ax.knowledge_query(
+            lemma_id=args.get("lemma_id"),
+            statement=args.get("statement"),
+            guarantee=args.get("guarantee"),
+            detect_cycles=bool(args.get("detect_cycles", False)),
+            db_path=str(args.get("db_path", ".axiom/knowledge.db")),
+        )
+
     if name == "math_search_literature":
         mode = args.get("mode", "search")
         query = args["query"]
@@ -1298,6 +1376,7 @@ def dispatch_tool(
         if err:
             return error_result("math_search_literature", str(query), err)
         online = bool(args.get("online", True))
+        source = str(args.get("source", "zbmath"))
         if mode == "classification":
             return ax.lookup_msc(query, max_results=max_res, online=online)
         elif mode == "software":
@@ -1305,7 +1384,13 @@ def dispatch_tool(
         elif mode == "verify_citation":
             return ax.verify_citation(query, online=online)
         else:
-            return ax.search_literature(query, max_results=max_res, online=online)
+            return ax.search_literature(query, max_results=max_res, online=online, source=source)
+
+    if name == "math_sat_solve":
+        expression = args.get("expression")
+        if not expression:
+            return error_result("math_sat_solve", "", "math_sat_solve requires 'expression'")
+        return ax.sat_solve(str(expression), mode=args.get("mode", "sat_solve"))
 
     return error_result(name, str(args), f"unknown MCP tool: {name!r}")
 

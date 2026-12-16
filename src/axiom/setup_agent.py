@@ -274,14 +274,25 @@ def run_doctor(axiom: Axiom | None = None) -> dict[str, Any]:
         except Exception:
             toolchain_versions[name] = None
 
-    engines_info = [
-        {
-            "name": info.name,
-            "version": info.version,
-            "capabilities": list(info.capabilities),
-        }
-        for info in ax.registry.list_engines()
-    ]
+    engines_info = []
+    for info in ax.registry.list_engines():
+        if isinstance(info, dict):
+            engines_info.append(
+                {
+                    "name": info.get("name"),
+                    "version": info.get("version"),
+                    "capabilities": list(info.get("capabilities", [])),
+                    "available": info.get("available"),
+                }
+            )
+        else:
+            engines_info.append(
+                {
+                    "name": getattr(info, "name", None),
+                    "version": getattr(info, "version", None),
+                    "capabilities": list(getattr(info, "capabilities", [])),
+                }
+            )
 
     # Live verification self-checks
     checks = {
